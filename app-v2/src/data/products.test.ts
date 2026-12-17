@@ -68,6 +68,34 @@ describe('ProductRepository', () => {
     expect(rows[0]).toMatchObject({ id: 'p1', total_stock: 12, barcode: '6110001', image_local_uris: [] });
     expect(db.query).toHaveBeenCalledTimes(2);
   });
+  it('returns the five-photo gallery in saved order',async()=>{
+    const db=fakeDb();
+    db.query=vi.fn(async(sql:string)=>sql.includes('FROM product_images')
+      ? {values:[
+        {product_id:'p1',image_local_uri:'data:image/jpeg;base64,second',sort_order:1},
+        {product_id:'p1',image_local_uri:'data:image/jpeg;base64,first',sort_order:0},
+      ]}
+      : {values:[{id:'p1',name:'ماء',total_stock:12,barcode:'6110001',image_local_uri:'data:image/jpeg;base64,legacy'}]});
+    const rows=await new ProductRepository(db).list();
+    expect(rows[0].image_local_uris).toEqual(['data:image/jpeg;base64,first','data:image/jpeg;base64,second']);
+  });
+
+  it('keeps the legacy primary image visible when no gallery rows exist',async()=>{
+    const db=fakeDb();
+    db.query=vi.fn(async(sql:string)=>sql.includes('FROM product_images')
+      ? {values:[]}
+      : {values:[{id:'p1',name:'ماء',total_stock:12,barcode:null,image_local_uri:'data:image/jpeg;base64,legacy'}]});
+    const rows=await new ProductRepository(db).list();
+    expect(rows[0].image_local_uris).toEqual(['data:image/jpeg;base64,legacy']);
+  });
+
+  it('rejects non-image and oversized photo data before opening a transaction',async()=>{
+    const db=fakeDb(),repo=new ProductRepository(db);
+    await expect(repo.create({id:'bad-type',name:'منتج',purchaseCostMinor:1,salePriceMinor:2,imageLocalUris:['https://example.com/photo.jpg']})).rejects.toThrow('صيغة صورة');
+    await expect(repo.create({id:'large',name:'منتج',purchaseCostMinor:1,salePriceMinor:2,imageLocalUris:['data:image/jpeg;base64,'+'a'.repeat(4_200_001)]})).rejects.toThrow('3 ميغابايت');
+    expect(db.beginTransaction).not.toHaveBeenCalled();
+  });
+
   it('updates catalog details and replaces the barcode without touching stock history',async()=>{
     const db=fakeDb(),repo=new ProductRepository(db,()=> '2026-11-21T12:00:00.000Z');
     await repo.update({id:'p1',name:'ماء جديد',purchaseCostMinor:260,salePriceMinor:400,barcode:'6119999'});
