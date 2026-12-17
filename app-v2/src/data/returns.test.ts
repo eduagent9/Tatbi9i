@@ -3,12 +3,13 @@ import type {SqliteExecutor} from './sqlite-database';
 import {ReturnsRepository} from './returns';
 const invoice={id:'inv-1',customer_id:'c1',status:'confirmed',subtotal_minor:1000,offer_discount_minor:0,total_minor:1000,collected_minor:1000,confirmed_at:'2026-11-20'};
 const line={id:'il-1',invoice_id:'inv-1',product_id:'p1',variant_id:null,quantity:2,unit_price_minor:500,line_total_minor:1000,returned_quantity:0,returned_value_minor:0};
-function dbMock(options:{status?:string;failMovement?:boolean;priorQty?:number;hasAllocations?:boolean}={}){
+function dbMock(options:{status?:string;failMovement?:boolean;priorQty?:number;hasAllocations?:boolean;vehicleDayCash?:number|null}={}){
  let balance:{id:string;quantity:number}|null={id:'b1',quantity:3};
  const hasAllocations=options.hasAllocations??true;
  const db:SqliteExecutor={
   execute:vi.fn(async()=>undefined),
   query:vi.fn(async(sql:string,values?:unknown[])=>{
+   if(sql.includes('FROM vehicle_day_sessions'))return{values:options.vehicleDayCash==null?[]:[{id:'day1',expected_cash_minor:options.vehicleDayCash}]};
    if(sql.includes('FROM invoices'))return{values:[{...invoice,status:options.status??invoice.status,confirmed_at:options.status==='draft'?null:invoice.confirmed_at}]};
    if(sql.includes('FROM invoice_lines'))return{values:[{...line,returned_quantity:options.priorQty??0,returned_value_minor:(options.priorQty??0)*500}]};
    if(sql.includes('FROM product_batches'))return{values:values?.[0]?[{id:String(values[0])}]:[]};
@@ -37,6 +38,23 @@ describe('ReturnsRepository',()=>{
   expect(db.run).toHaveBeenCalledWith(expect.stringContaining('payment_kind'),expect.arrayContaining([500,'cash']));
   expect(db.commitTransaction).toHaveBeenCalledOnce();
  });
+ it('deducts a cash refund from the selected open vehicle day',async()=>{
+  const{db}=dbMock({vehicleDayCash:1000});
+  const result=await new ReturnsRepository(db,()=> '2026-11-20T12:00:00Z',()=> 'gen').complete({...input,refundVehicleId:'vehicle-1'});
+  expect(result.refundMinor).toBe(500);
+  expect(db.run).toHaveBeenCalledWith(expect.stringContaining('refund_vehicle_id'),expect.arrayContaining(['vehicle-1']));
+  expect(db.run).toHaveBeenCalledWith(expect.stringContaining('expected_cash_minor=expected_cash_minor-?'),[500,'day1']);
+  expect(db.commitTransaction).toHaveBeenCalledOnce();
+ });
+
+ it('rejects a car refund without an open day or enough expected cash',async()=>{
+  const noDay=dbMock(),insufficient=dbMock({vehicleDayCash:400});
+  await expect(new ReturnsRepository(noDay.db).complete({...input,refundVehicleId:'vehicle-1'})).rejects.toThrow('خاصك تفتح جلسة السيارة');
+  await expect(new ReturnsRepository(insufficient.db).complete({...input,refundVehicleId:'vehicle-1'})).rejects.toThrow('ما كافيش');
+  expect(noDay.db.rollbackTransaction).toHaveBeenCalledOnce();
+  expect(insufficient.db.rollbackTransaction).toHaveBeenCalledOnce();
+ });
+
  it('does not add damaged goods back to sellable stock',async()=>{
   const{db,getBalance}=dbMock();
   await new ReturnsRepository(db).complete({...input,lines:[{...input.lines[0],condition:'damaged'}]});
