@@ -1,4 +1,5 @@
 import type { SqliteExecutor } from './sqlite-database';
+import {localBusinessDate} from './dates';
 
 export type SalePaymentMethod = 'cash' | 'bank' | 'other';
 export interface SaleLineInput { productId: string; quantity: number; unitPriceMinor?: number; variantId?: string | null; }
@@ -42,7 +43,7 @@ export class SalesRepository {
       if(collectedMinor>0) {
         const active=await this.db.query(
           "SELECT id FROM cash_sessions WHERE user_id=? AND vehicle_id=? AND status='open' AND substr(opened_at,1,10)=? ORDER BY opened_at DESC LIMIT 1",
-          [sellerUserId,vehicleId,timestamp.slice(0,10)],
+          [sellerUserId,vehicleId,localBusinessDate(timestamp)],
         );
         if(active.values?.[0]) {
           await this.db.run('UPDATE cash_sessions SET expected_cash_minor=expected_cash_minor+? WHERE id=?',[collectedMinor,String(active.values[0].id)]);
