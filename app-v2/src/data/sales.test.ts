@@ -53,6 +53,7 @@ describe('SalesRepository',()=>{
     expect(invoiceLine?.values?.[6]).toBe(167);
     expect(calls.filter(x=>x.sql.includes('INSERT INTO invoice_line_batch_allocations')).map(x=>x.values?.[4])).toEqual([100,300]);
     expect(calls.some(x=>x.sql.includes('INSERT INTO payments'))).toBe(true);
+    expect(db.query).toHaveBeenCalledWith(expect.stringContaining("pb.expiry_date>=date('now','localtime')"),expect.any(Array));
     expect(db.commitTransaction).toHaveBeenCalledOnce();
     expect(db.rollbackTransaction).not.toHaveBeenCalled();
   });
