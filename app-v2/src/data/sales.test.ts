@@ -62,6 +62,7 @@ describe('SalesRepository',()=>{
       .createWithVehicleCashSession({...base,vehicleId:'vehicle-1',collectedMinor:500});
     expect(result.dueMinor).toBe(550);
     expect(calls.some(call=>call.sql.includes('INSERT INTO cash_sessions'))).toBe(true);
+    expect(db.query).toHaveBeenCalledWith(expect.stringContaining("substr(opened_at,1,10)=?"),['u1','vehicle-1','2026-11-20']);
     expect(db.beginTransaction).toHaveBeenCalledOnce();
     expect(db.commitTransaction).toHaveBeenCalledOnce();
     expect(db.rollbackTransaction).not.toHaveBeenCalled();
