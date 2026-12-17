@@ -39,11 +39,14 @@ export class SalesRepository {
     const timestamp=this.now();
     await this.db.beginTransaction();
     try {
+      const businessDate=localBusinessDate(timestamp);
+      const openDay=await this.db.query("SELECT id FROM vehicle_day_sessions WHERE vehicle_id=? AND responsible_user_id=? AND business_date=? AND status='open' LIMIT 1",[vehicleId,sellerUserId,businessDate]);
+      if(!openDay.values?.length)throw new Error('خاصك تفتح جلسة السيارة قبل تسجيل البيع منها.');
       const result=await this.create({...input,vehicleId},'external');
       if(collectedMinor>0) {
         const active=await this.db.query(
           "SELECT id FROM cash_sessions WHERE user_id=? AND vehicle_id=? AND status='open' AND date(opened_at,'localtime')=? ORDER BY opened_at DESC LIMIT 1",
-          [sellerUserId,vehicleId,localBusinessDate(timestamp)],
+          [sellerUserId,vehicleId,businessDate],
         );
         if(active.values?.[0]) {
           await this.db.run('UPDATE cash_sessions SET expected_cash_minor=expected_cash_minor+? WHERE id=?',[collectedMinor,String(active.values[0].id)]);
