@@ -205,7 +205,7 @@ export default function App() {
     if(!currentUser||!saleLocationId){setSaleLocationStock({});return;}
     let active=true;
     void openAppDatabase().then(db=>db.query(
-      'SELECT product_id,COALESCE(SUM(quantity),0) AS quantity FROM stock_balances WHERE location_id=? AND variant_id IS NULL GROUP BY product_id',
+      'SELECT sb.product_id,COALESCE(SUM(sb.quantity),0) AS quantity FROM stock_balances sb LEFT JOIN product_batches pb ON pb.id=sb.batch_id WHERE sb.location_id=? AND sb.variant_id IS NULL AND (sb.batch_id IS NULL OR pb.expiry_date IS NULL OR pb.expiry_date>=date('now','localtime')) GROUP BY sb.product_id',
       [saleLocationId],
     )).then(result=>{
       if(active)setSaleLocationStock(Object.fromEntries((result.values??[]).map(row=>[String(row.product_id),Number(row.quantity??0)])));
