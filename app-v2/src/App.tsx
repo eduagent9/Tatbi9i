@@ -880,7 +880,7 @@ export default function App() {
           </div></div>
           <div className="dashboard-bottom"><article><strong>الطلبات المفتوحة</strong><b>{distributionOrders.filter(order=>!['delivered','cancelled'].includes(order.status)).length}</b><span>طلبات تحتاج متابعة</span></article><article><strong>تنبيهات الصلاحية</strong><b>{expiryAlerts.length}</b><span>دفعات مسجلة بتاريخ صلاحية</span></article><article><strong>فواتير مؤكدة</strong><b>{financialSummary?.invoiceCount??0}</b><span>إجمالي الفواتير</span></article></div>
         </section>
-        <section data-section="sales" className="panel team-panel">
+        <section data-section="sales" className="panel team-panel owner-legacy-orders">
           <div className="panel-heading"><div><h3>طلبات المحلات</h3><p>مندوب الطلبات يسجل طلب الزبون، والديبو يتابع التحضير والتجهيز</p></div><span className="step-mark">01</span></div>
           <form onSubmit={submitDistributionOrder}>
             <label>المحل / الزبون<select required value={orderCustomerId} onChange={e=>setOrderCustomerId(e.target.value)}><option value="">اختار المحل</option>{customers.map(customer=><option key={customer.id} value={customer.id}>{customer.name}</option>)}</select></label>
@@ -1077,7 +1077,6 @@ export default function App() {
         </section>
         <InvoiceArchivePanel onSelect={invoice=>setLastInvoice(invoice)}/>
         <PersonalStockPanel ownerId={currentUser.id}/>
-        <DistributionOperationsPanel user={currentUser} users={teamUsers} vehicles={teamVehicles} customers={customers} products={products}/>
       </div>}
       {currentUser&&(currentUser.role==='depot_manager'||currentUser.role==='delivery_driver'||currentUser.role==='van_sales')&&<div className="content-grid">{currentUser.role==='depot_manager'&&<InvoiceArchivePanel onSelect={invoice=>setLastInvoice(invoice)}/>}<DistributionOperationsPanel user={currentUser} users={teamUsers} vehicles={teamVehicles} customers={customers} products={products}/></div>}
       <footer>تطبيقي · بيانات التطوير محلية على الجهاز · لا تستعملها للمحاسبة الفعلية بعد</footer>
