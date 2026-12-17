@@ -7,7 +7,7 @@ import { parseSqliteBackupPayload, parseTatbiqiBackup, withOverwrite } from './b
 type ExportingDatabase = SqliteExecutor & { exportToJson(mode: string): Promise<unknown> };
 
 const sqlite = new SQLiteConnection(CapacitorSQLite);
-const MAX_BACKUP_BYTES = 64 * 1024 * 1024;
+const MAX_BACKUP_BYTES = 128 * 1024 * 1024;
 
 async function exportPayload(db: SqliteExecutor) {
   const result = await (db as ExportingDatabase).exportToJson('full');
@@ -39,7 +39,7 @@ export function DataBackupPanel() {
       };
       const encryptedText=await encryptBackupText(JSON.stringify(backup),backupPassword);
       const blob=new Blob([encryptedText],{type:'application/json'});
-      if(blob.size>MAX_BACKUP_BYTES)throw new Error('حجم النسخة المشفرة تجاوز 64 MB؛ خاصنا نقسمو ملفات المرفقات قبل التصدير.');
+      if(blob.size>MAX_BACKUP_BYTES)throw new Error('حجم النسخة المشفرة تجاوز 128 MB؛ قلل حجم الصور أو أنشئ نسخاً أصغر على مراحل.');
       const stamp=new Date().toISOString().replace(/[:.]/g,'-');
       const file=new File([blob],`tatbiqi-backup-${stamp}.tatbiqi`,{type:'application/json'});
       if(typeof navigator.share==='function'&&typeof navigator.canShare==='function'&&navigator.canShare({files:[file]})){
@@ -66,7 +66,7 @@ export function DataBackupPanel() {
     input.value='';
     if(!file)return;
     setMessage('');setError('');
-    if(file.size>MAX_BACKUP_BYTES){setError('حجم ملف النسخة كبير بزاف؛ الحد الأقصى هو 64 MB.');return;}
+    if(file.size>MAX_BACKUP_BYTES){setError('حجم ملف النسخة كبير بزاف؛ الحد الأقصى هو 128 MB.');return;}
 
     let importJson:string;
     try{
