@@ -42,7 +42,7 @@ export class SalesRepository {
       const result=await this.create({...input,vehicleId},'external');
       if(collectedMinor>0) {
         const active=await this.db.query(
-          "SELECT id FROM cash_sessions WHERE user_id=? AND vehicle_id=? AND status='open' AND substr(opened_at,1,10)=? ORDER BY opened_at DESC LIMIT 1",
+          "SELECT id FROM cash_sessions WHERE user_id=? AND vehicle_id=? AND status='open' AND date(opened_at,'localtime')=? ORDER BY opened_at DESC LIMIT 1",
           [sellerUserId,vehicleId,localBusinessDate(timestamp)],
         );
         if(active.values?.[0]) {
