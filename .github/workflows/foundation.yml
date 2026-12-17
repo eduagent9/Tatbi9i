@@ -72,7 +72,6 @@ jobs:
           }
           console.log('Production dependency audit passed; full-tree findings above include development/build tools.');
           NODE
-          NODE
       - name: Type-check and build
         run: npm run build
       - name: Unit tests
