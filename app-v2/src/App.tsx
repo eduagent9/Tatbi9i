@@ -25,7 +25,7 @@ import {translate,type AppLanguage,type TranslationKey} from './data/i18n';
 import BrowserPreview from './BrowserPreview';
 import { Capacitor } from '@capacitor/core';
 
-const emptyForm = { name: '', category: 'مواد غذائية', subcategory: '', unit: 'piece' as 'piece' | 'carton', pieces: '12', cost: '', price: '', threshold: '0', barcode: '', imageLocalUri: '' };
+const emptyForm = { name: '', category: 'مواد غذائية', subcategory: '', unit: 'piece' as 'piece' | 'carton', pieces: '12', cost: '', price: '', threshold: '0', barcode: '', imageLocalUris: [] as string[] };
 type DistributionOrderRow = { id:string; order_number:string; customer_name:string; created_by_user_id:string; created_by_name:string; assigned_vehicle_id:string|null; vehicle_label:string|null; status:'draft'|'submitted'|'accepted'|'preparing'|'ready'|'partially_delivered'|'delivered'|'cancelled'; total_minor:number; created_at:string };
 type DistributionOrderLine = { id:string; product_id:string; product_name_snapshot:string; variant_id:string|null; quantity:number; unit_price_minor:number; remaining_quantity:number };
 type CashSessionRow = { id:string; user_id:string; user_name:string; vehicle_label:string|null; expected_cash_minor:number; handed_cash_minor:number; counted_cash_minor:number|null; discrepancy_reason:string|null; status:'open'|'submitted'|'reconciled' };
@@ -92,6 +92,7 @@ export default function App() {
   const [saleCollected, setSaleCollected] = useState('');
   const [lastInvoice, setLastInvoice] = useState<null | {number:string;date:string;customer:string;phone:string|null;city:string|null;seller:string;lines:Array<{name:string;quantity:number;unitPrice:number;total:number}>;subtotal:number;discount:number;total:number;collected:number;due:number}>(null);
   const [form, setForm] = useState(emptyForm);
+  const [productGallery,setProductGallery]=useState<{name:string;images:string[];index:number}|null>(null);
   const [editingProductId,setEditingProductId]=useState<string|null>(null);
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
@@ -107,6 +108,7 @@ export default function App() {
   const [language,setLanguage]=useState<AppLanguage>(()=>{const saved=localStorage.getItem('tatbiqi.language');return saved==='fr'||saved==='en'?saved:'ar';});
   useEffect(()=>{localStorage.setItem('tatbiqi.language',language);document.documentElement.lang=language;document.documentElement.dir=language==='ar'?'rtl':'ltr';},[language]);
   const tr=(key:Parameters<typeof translate>[1])=>translate(language,key);
+  const openProductGallery=(images:string[],name:string)=>{if(images.length)setProductGallery({name,images,index:0});};
   const workspaceNavigation=currentUser?getWorkspaceNavigation(currentUser.role,tr):[];
   const browserPreview=Capacitor.getPlatform()==='web'&&new URLSearchParams(window.location.search).get('preview')==='1';
 
@@ -755,7 +757,7 @@ export default function App() {
       const input={id:editingProductId??crypto.randomUUID(),name:form.name,category:form.category,subcategory:form.subcategory,
         baseUnit:form.unit,piecesPerCarton:form.unit==='carton'?Number(form.pieces):null,
         purchaseCostMinor:madToMinorUnits(Number(form.cost)),salePriceMinor:madToMinorUnits(Number(form.price)),
-        lowStockThreshold:Number(form.threshold),barcode:form.barcode,imageLocalUri:form.imageLocalUri};
+        lowStockThreshold:Number(form.threshold),barcode:form.barcode,imageLocalUris:form.imageLocalUris,imageLocalUri:form.imageLocalUris[0]??null};
       if(editingProductId)await repository.update(input);else await repository.create(input);
       await refresh(repository);setForm(emptyForm);setEditingProductId(null);setNotice(editingProductId?'تحدّث المنتج بلا ما تبدل تاريخ الفواتير أو المخزون.':'تسجل المنتج بنجاح.');
     } catch (reason) { setError(reason instanceof Error ? reason.message : 'تعذر حفظ المنتج.'); }
@@ -945,7 +947,7 @@ export default function App() {
         </section>
         <section data-section="inventory" className="panel list-panel"><div className="panel-heading"><div><h3>لائحة المنتجات</h3><p>المخزون الحالي مجموع المستودع والسيارات</p></div><span className="step-mark">02</span></div>
           <input className="search-input" value={search} onChange={e => setSearch(e.target.value)} placeholder="قلب بالاسم أو الصنف أو الباركود..." />
-          {visibleProducts.length === 0 ? <div className="empty-state"><span>📦</span><strong>ما كاين حتى منتج دابا</strong><p>بدا بإضافة أول منتج من الاستمارة.</p></div> : <div className="product-catalog-grid">{visibleProducts.map(product => <article className="product-catalog-card" key={product.id}><div className="product-catalog-image">{product.image_local_uri?<img src={product.image_local_uri} alt={product.name} loading="lazy"/>:<span aria-label="لا توجد صورة">📦</span>}</div><div className="product-catalog-info"><strong>{product.name}</strong><span>{product.category||'بدون صنف'} · {formatMad(product.sale_price_minor)}</span><small>المخزون: {product.total_stock} {product.barcode?` · ${product.barcode}`:''}</small><button type="button" className="secondary-button" onClick={()=>{if(!requirePermission('manage_products'))return;setEditingProductId(product.id);setForm({name:product.name,category:product.category??'مواد غذائية',subcategory:product.subcategory??'',unit:product.base_unit==='carton'?'carton':'piece',pieces:String(product.pieces_per_carton??12),cost:(product.purchase_cost_minor/100).toFixed(2),price:(product.sale_price_minor/100).toFixed(2),threshold:String(product.low_stock_threshold),barcode:product.barcode??'',imageLocalUri:product.image_local_uri??''});setActiveSection('inventory');}}>تعديل</button></div></article>)}</div>}
+          {visibleProducts.length === 0 ? <div className="empty-state"><span>📦</span><strong>ما كاين حتى منتج دابا</strong><p>بدا بإضافة أول منتج من الاستمارة.</p></div> : <div className="product-catalog-grid">{visibleProducts.map(product => <article className="product-catalog-card" key={product.id}><div className="product-catalog-image">{product.image_local_uri?<img src={product.image_local_uri} alt={product.name} loading="lazy"/>:<span aria-label="لا توجد صورة">📦</span>}</div><div className="product-catalog-info"><strong>{product.name}</strong><span>{product.category||'بدون صنف'} · {formatMad(product.sale_price_minor)}</span><small>المخزون: {product.total_stock} {product.barcode?` · ${product.barcode}`:''}</small><button type="button" className="secondary-button" onClick={()=>{if(!requirePermission('manage_products'))return;setEditingProductId(product.id);setForm({name:product.name,category:product.category??'مواد غذائية',subcategory:product.subcategory??'',unit:product.base_unit==='carton'?'carton':'piece',pieces:String(product.pieces_per_carton??12),cost:(product.purchase_cost_minor/100).toFixed(2),price:(product.sale_price_minor/100).toFixed(2),threshold:String(product.low_stock_threshold),barcode:product.barcode??'',imageLocalUris:product.image_local_uris??(product.image_local_uri?[product.image_local_uri]:[])});setActiveSection('inventory');}}>تعديل</button></div></article>)}</div>}
         </section>
         <StockAndReturnsPanel />
         <DataBackupPanel />
