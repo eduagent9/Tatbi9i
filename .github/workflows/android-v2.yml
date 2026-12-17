@@ -103,6 +103,13 @@ jobs:
             adb shell monkey -p com.eduagent.tatbiqi 1
             sleep 15
             adb shell pidof com.eduagent.tatbiqi
+            adb shell uiautomator dump /sdcard/tatbiqi-window.xml >/dev/null
+            adb shell cat /sdcard/tatbiqi-window.xml > /tmp/tatbiqi-window.xml
+            if ! grep -Eq "إعداد دخول المالك|دخول المالك" /tmp/tatbiqi-window.xml; then
+              echo "Owner authentication screen was not reached after fresh database initialization."
+              cat /tmp/tatbiqi-window.xml
+              exit 1
+            fi
             adb logcat -d -s AndroidRuntime:E | tee /tmp/tatbiqi-runtime-errors.log
             if grep -q "FATAL EXCEPTION" /tmp/tatbiqi-runtime-errors.log; then
               echo "Tatbiqi crashed during emulator startup."
