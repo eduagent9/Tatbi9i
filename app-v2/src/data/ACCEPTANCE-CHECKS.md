@@ -28,3 +28,5 @@ These are acceptance requirements, not claims that every item has passed on a ph
 
 20. Personal mode authenticates only the seeded local owner; legacy team/user/vehicle records and their historical references remain in the database and are not deleted.
 21. Vehicle sales, collected-cash session updates, and stock deductions commit or roll back together; vehicle cash sessions are scoped to the business date and are reconciled when the vehicle day closes.
+22. Personal stock, transfers, and sale-source selectors expose the owner's depot plus one eligible `van_sales` vehicle only; legacy delivery vehicles and other users' assigned vehicles remain preserved but are not selectable in personal mode.
+23. Vehicle business dates use the device-local calendar date; sales, opening cash totals, and day-close reconciliation must use the same local date across midnight boundaries.
