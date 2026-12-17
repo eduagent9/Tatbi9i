@@ -144,7 +144,7 @@ export function DistributionOperationsPanel({user,users,vehicles,customers,produ
  return <section data-section="distribution" className="panel distribution-operations">
   <div className="panel-heading"><div><h3>التوزيع والجولات وتسوية السيارات</h3><p>مسارات الزيارات، إثبات التسليم، حسابات الموردين والديون</p></div><span className="step-mark">التوزيع</span></div>
   {error&&<p className="message error" role="alert">{error}</p>}{notice&&<p className="message success" role="status">{notice}</p>}
-  {canManage&&<div className="distribution-subpanel">
+  {canManage&&user.role!=='owner'&&<div className="distribution-subpanel">
    <h4>تخطيط جولة توصيل</h4>
    <form onSubmit={e=>{e.preventDefault();void action(createRoute,'تسجلات الجولة وتربطات بالسائق.');}}>
     <label>اسم الجولة<input value={routeName} onChange={e=>setRouteName(e.target.value)} placeholder="مثلاً: وسط المدينة"/></label>
@@ -154,7 +154,7 @@ export function DistributionOperationsPanel({user,users,vehicles,customers,produ
     <button className="primary-button" disabled={busy||!routeVehicle||customers.length===0}>إنشاء الجولة</button>
    </form>
   </div>}
-  {(canManage||user.role==='delivery_driver')&&<div className="distribution-subpanel"><h4>الجولات النشيطة</h4><p className="hint">توثيق المحطة كيسجل نتيجة الزيارة واسم المستلم فقط؛ إصدار فاتورة وخصم مخزون التسليم كيبقى من شاشة الطلبات والتسليم.</p>
+  {user.role!=='owner'&&(canManage||user.role==='delivery_driver')&&<div className="distribution-subpanel"><h4>الجولات النشيطة</h4><p className="hint">توثيق المحطة كيسجل نتيجة الزيارة واسم المستلم فقط؛ إصدار فاتورة وخصم مخزون التسليم كيبقى من شاشة الطلبات والتسليم.</p>
    {driverRoutes.length===0?<p className="hint">ما كايناش جولات مسجلة.</p>:driverRoutes.map(route=><article className="team-row" key={route.id}>
     <div><strong>{route.route_code} · {route.name}</strong><span>{route.planned_date} · {route.vehicle_label} · {route.driver_name}</span><span>الحالة: {statusLabel[route.status]} · {route.stop_count} محطة</span>
     {user.role==='delivery_driver'&&route.status==='planned'&&<button type="button" className="primary-button" disabled={busy} onClick={()=>void action(async()=>{const db=await openAppDatabase();await new DistributionRepository(db).startRoute(route.id,user.id);},'بديتي الجولة.')}>بدء الجولة</button>}
