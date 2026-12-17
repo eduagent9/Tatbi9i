@@ -1100,6 +1100,7 @@ export default function App() {
         </section>
         <section data-section="sales" className="panel collection-panel"><div className="panel-heading"><div><h3>تحصيل الديون</h3><p>تسجيل أداء لاحق على فاتورة سابقة</p></div><span className="step-mark">06</span></div>
           <form onSubmit={submitCollection}>
+            <label>مصدر تحصيل النقد<select required value={collectionLocationId} onChange={e=>setCollectionLocationId(e.target.value)}><option value="">اختار المستودع أو السيارة</option>{saleStockLocations.map(location=><option key={location.id} value={location.id}>{location.location_type==='depot'?'المستودع · ':'السيارة · '}{location.label}</option>)}</select></label>
             <label>الفاتورة المستحقة<select required value={collectionInvoiceId} onChange={e => setCollectionInvoiceId(e.target.value)}><option value="">اختار الفاتورة</option>{outstandingInvoices.map(invoice => <option key={invoice.invoiceId} value={invoice.invoiceId}>{invoice.invoiceNumber} · {invoice.customerName} · باقي {formatMad(invoice.dueMinor)}</option>)}</select></label>
             <label>المبلغ المستخلص (DH)<input type="number" min="0.01" step="0.01" required value={collectionAmount} onChange={e => setCollectionAmount(e.target.value)} placeholder="0.00" /></label>
             <button className="primary-button" disabled={saving || outstandingInvoices.length === 0}>{saving ? 'كيتسجل الأداء...' : 'تأكيد تحصيل الدين'}</button>
