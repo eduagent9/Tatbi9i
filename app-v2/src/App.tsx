@@ -107,6 +107,7 @@ export default function App() {
   const [purchaseSupplierId, setPurchaseSupplierId] = useState('');
   const [purchaseLines, setPurchaseLines] = useState<Array<{productId:string;quantity:string;unitCost:string;batchCode:string;expiryDate:string}>>([{productId:'',quantity:'1',unitCost:'',batchCode:'',expiryDate:''}]);
   const [collectionInvoiceId, setCollectionInvoiceId] = useState('');
+  const [collectionLocationId,setCollectionLocationId]=useState('loc-depot-main');
   const [collectionAmount, setCollectionAmount] = useState('');
   const [customerName, setCustomerName] = useState('');
   const [editingCustomerId,setEditingCustomerId]=useState<string|null>(null);
@@ -183,6 +184,7 @@ export default function App() {
       const loadedStockLocations=(stockLocationRows.values??[]) as unknown as Array<{id:string;label:string;location_type:'depot'|'vehicle';vehicle_id:string|null}>;
       setSaleStockLocations(loadedStockLocations);
       setSaleLocationId(current=>loadedStockLocations.some(x=>x.id===current)?current:(loadedStockLocations.find(x=>x.location_type==='depot')?.id??''));
+      setCollectionLocationId(current=>loadedStockLocations.some(x=>x.id===current)?current:(loadedStockLocations.find(x=>x.location_type==='depot')?.id??''));
       await refresh(repo);
       setSaleStockRevision(value=>value+1);
       setCustomers(await new CustomerRepository(db).list());
@@ -696,6 +698,9 @@ export default function App() {
     if(!requirePermission('collect_customer_debt'))return;
     event.preventDefault();
     if (!collectionInvoiceId) { setError('اختار الفاتورة أولاً.'); return; }
+    const collectionLocation=saleStockLocations.find(location=>location.id===collectionLocationId);
+    if(!collectionLocation){setError('اختار مصدر تحصيل صالح.');return;}
+    if(collectionLocation.location_type==='vehicle'&&!collectionLocation.vehicle_id){setError('السيارة المختارة ما مربوطةش بسيارة نشيطة.');return;}
     setError(''); setNotice(''); setSaving(true);
     try {
       const db = await openAppDatabase();
@@ -703,10 +708,12 @@ export default function App() {
         id: crypto.randomUUID(), invoiceId: collectionInvoiceId,
         amountMinor: madToMinorUnits(Number(collectionAmount)),
         method: 'cash', receivedBy: currentUser?.id??'local-owner',
+        vehicleId:collectionLocation.location_type==='vehicle'?collectionLocation.vehicle_id:null,
       });
       setCustomers(await new CustomerRepository(db).list());
       setOutstandingInvoices(await new PaymentRepository(db).listOutstanding());
       setFinancialSummary(await new ReportsRepository(db).getFinancialSummary());
+      setSaleStockRevision(value=>value+1);
       setCollectionAmount('');
       setNotice('تسجل التسديد. الدين المتبقي فالفاتورة: ' + formatMad(result.dueMinor));
     } catch (reason) { setError(reason instanceof Error ? reason.message : 'تعذر تسجيل التسديد.'); }
@@ -885,6 +892,7 @@ export default function App() {
         </section>
         <section id="role-depot-debts" data-section="sales" className="panel collection-panel"><div className="panel-heading"><div><h3>تحصيل ديون الزبناء</h3><p>تسجيل أداء لاحق على فاتورة سابقة</p></div></div>
           <form onSubmit={submitCollection}>
+            <label>مصدر تحصيل النقد<select required value={collectionLocationId} onChange={e=>setCollectionLocationId(e.target.value)}><option value="">اختار المستودع أو السيارة</option>{saleStockLocations.map(location=><option key={location.id} value={location.id}>{location.location_type==='depot'?'المستودع · ':'السيارة · '}{location.label}</option>)}</select></label>
             <label>الفاتورة المستحقة<select required value={collectionInvoiceId} onChange={e=>setCollectionInvoiceId(e.target.value)}><option value="">اختار الفاتورة</option>{outstandingInvoices.map(invoice=><option key={invoice.invoiceId} value={invoice.invoiceId}>{invoice.invoiceNumber} · {invoice.customerName} · باقي {formatMad(invoice.dueMinor)}</option>)}</select></label>
             <label>المبلغ المستخلص (DH)<input type="number" min="0.01" step="0.01" required value={collectionAmount} onChange={e=>setCollectionAmount(e.target.value)}/></label>
             <button className="primary-button" disabled={saving||outstandingInvoices.length===0}>تأكيد تحصيل الدين</button>
@@ -1150,7 +1158,7 @@ export default function App() {
           </div>
         </section>
         <InvoiceArchivePanel onSelect={invoice=>setLastInvoice(invoice)}/>
-        <PersonalStockPanel ownerId={currentUser.id} onStockChanged={()=>setSaleStockRevision(value=>value+1)} onLocationCreated={id=>{void openAppDatabase().then(async db=>{const result=await db.query("SELECT sl.id,sl.label,sl.location_type,sl.vehicle_id FROM stock_locations sl LEFT JOIN vehicles v ON v.id=sl.vehicle_id WHERE sl.is_active=1 AND (sl.location_type='depot' OR sl.id=(SELECT sl2.id FROM stock_locations sl2 JOIN vehicles v2 ON v2.id=sl2.vehicle_id WHERE sl2.location_type='vehicle' AND sl2.is_active=1 AND v2.is_active=1 AND v2.vehicle_type='van_sales' AND (v2.assigned_user_id IS NULL OR v2.assigned_user_id=?) ORDER BY CASE WHEN v2.assigned_user_id=? THEN 0 ELSE 1 END,v2.created_at LIMIT 1)) ORDER BY CASE sl.location_type WHEN 'depot' THEN 0 ELSE 1 END,sl.label",[currentUser.id,currentUser.id]);const vehicles=await db.query("SELECT v.id,v.code,v.label,v.vehicle_type,v.assigned_user_id,u.display_name AS assigned_name FROM vehicles v LEFT JOIN users u ON u.id=v.assigned_user_id WHERE v.is_active=1 ORDER BY v.code");setSaleStockLocations((result.values??[]) as unknown as typeof saleStockLocations);setTeamVehicles((vehicles.values??[]) as unknown as TeamVehicle[]);setSaleLocationId(id);});}}/>
+        <PersonalStockPanel ownerId={currentUser.id} onStockChanged={()=>setSaleStockRevision(value=>value+1)} onLocationCreated={id=>{void openAppDatabase().then(async db=>{const result=await db.query("SELECT sl.id,sl.label,sl.location_type,sl.vehicle_id FROM stock_locations sl LEFT JOIN vehicles v ON v.id=sl.vehicle_id WHERE sl.is_active=1 AND (sl.location_type='depot' OR sl.id=(SELECT sl2.id FROM stock_locations sl2 JOIN vehicles v2 ON v2.id=sl2.vehicle_id WHERE sl2.location_type='vehicle' AND sl2.is_active=1 AND v2.is_active=1 AND v2.vehicle_type='van_sales' AND (v2.assigned_user_id IS NULL OR v2.assigned_user_id=?) ORDER BY CASE WHEN v2.assigned_user_id=? THEN 0 ELSE 1 END,v2.created_at LIMIT 1)) ORDER BY CASE sl.location_type WHEN 'depot' THEN 0 ELSE 1 END,sl.label",[currentUser.id,currentUser.id]);const vehicles=await db.query("SELECT v.id,v.code,v.label,v.vehicle_type,v.assigned_user_id,u.display_name AS assigned_name FROM vehicles v LEFT JOIN users u ON u.id=v.assigned_user_id WHERE v.is_active=1 ORDER BY v.code");setSaleStockLocations((result.values??[]) as unknown as typeof saleStockLocations);setTeamVehicles((vehicles.values??[]) as unknown as TeamVehicle[]);setSaleLocationId(id);setCollectionLocationId(current=>current||id);});}}/>
         <DistributionOperationsPanel user={currentUser} users={teamUsers} vehicles={teamVehicles.filter(vehicle=>vehicle.id===saleStockLocations.find(location=>location.location_type==='vehicle')?.vehicle_id)} customers={customers} products={products} onStockChanged={()=>setSaleStockRevision(value=>value+1)} refreshKey={saleStockRevision}/>
       </div>}
       {currentUser&&(currentUser.role==='depot_manager'||currentUser.role==='delivery_driver'||currentUser.role==='van_sales')&&<div className="content-grid">{currentUser.role==='depot_manager'&&<InvoiceArchivePanel onSelect={invoice=>setLastInvoice(invoice)}/>}<DistributionOperationsPanel user={currentUser} users={teamUsers} vehicles={teamVehicles} customers={customers} products={products}/></div>}
