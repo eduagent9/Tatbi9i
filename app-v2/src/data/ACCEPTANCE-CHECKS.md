@@ -5,23 +5,25 @@
 3. Vehicle stock is isolated by location; movement and balance changes share one transaction.
 4. Money is stored as integer centimes; invalid/negative amounts are rejected.
 5. Historical invoice and line snapshots are immutable through application services.
-6. New sales require full collection; old debt and partial payments remain readable.
+6. New owner sales support cash, partial collection, and credit; overpayment is rejected and configured customer credit limits are enforced.
 7. Returns record sellable/damaged/expired/shortage condition; only approved sellable returns enter saleable stock.
-8. Cash handover has a unique receipt and both responsible users.
+8. Legacy cash-handover records remain intact; the current single-owner workflow uses vehicle-day cash reconciliation instead of staff handover.
 9. Re-import of identical source fingerprint is idempotent.
 10. Offline writes remain local. Multi-device sync is explicitly unavailable until a backend, outbox worker, retry policy, and conflict-resolution protocol are implemented and tested.
 11. Close/reopen and backup/restore preserve records and totals.
 12. Failed multi-table transactions leave no partial financial or stock records.
 13. Legacy JSON validation flags malformed collections, duplicate IDs, and unresolved payment/return invoice references without changing source data.
 
-These are acceptance requirements, not claims that all tests have passed. Migration 010 currently supplies database structures for route stops, delivery proof metadata, vehicle-day settlement, customer credit limits, supplier payments, and supplier returns; UI workflows and transaction services for those new structures remain release requirements.
+These are acceptance requirements, not claims that every item has passed on a physical device. In the personal single-user branch, owner vehicle-day settlement, customer credit limits, supplier payments, and supplier returns have UI and repository workflows. Legacy route/driver and proof-of-delivery structures are retained for historical compatibility but are intentionally not part of the owner-only workflow.
 
 
 ## Phase 2 field workflow additions
 
-14. Product photos are stored in the existing `products.image_local_uri` column and shown in image-first product cards; field selectors must keep the image as the dominant card area.
-15. Delivery proof may include recipient name, touch signature, and a captured photo; the proof record must be tied to the assigned driver and active route stop.
+14. Products support up to five ordered local photos in `product_images` (migration 013), with the first photo mirrored to `products.image_local_uri` for compatibility. The editor supports multi-select from the gallery and a separate camera capture action; cards open the photo gallery.
+15. Driver route proof is a preserved legacy capability and is not exposed in the single-owner workspace; no owner workflow may require staff or driver accounts.
 16. Arabic, French, and English can be selected; the current language pack translates the main navigation, role labels, and shared shell. Full translation of every workflow label is still a release task.
-17. Backup/restore includes SQLite data, including locally stored product photos and delivery evidence. Backups are unencrypted JSON and must be stored securely.
+17. Backup/restore exports the SQLite database, including product photo rows, and encrypts the external backup with AES-256-GCM and a password-derived key. Restore validates the backup and captures a safety export before replacing current data.
 18. Cross-device synchronization is not enabled. A server endpoint, authenticated device identity, durable outbox, retry/backoff, idempotency keys, conflict rules, and security review are required before enabling it. Do not point devices at a shared database file or claim sync from local backup/export.
 19. Physical Android verification is mandatory for camera/gallery permissions, signature touch handling, large-photo storage, restore/reopen, print-to-PDF, and offline operation. CI build success is not a substitute for a real-device test.
+
+20. Personal mode authenticates only the seeded local owner; legacy team/user/vehicle records and their historical references remain in the database and are not deleted.
