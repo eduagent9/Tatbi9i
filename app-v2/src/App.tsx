@@ -121,10 +121,11 @@ export default function App() {
       ]);
       const loadedUsers=(usersResult.values??[]) as unknown as AuthUser[];
       setTeamUsers(loadedUsers);
-      setAuthUsers(loadedUsers);
+      // Personal mode: retain legacy team records for audit/history, but only the local owner can sign in.
       const owner=loadedUsers.find(user=>user.id==='local-owner');
+      setAuthUsers(owner?[owner]:[]);
       setAuthMode(owner?.pin_hash&&owner?.pin_salt?'login':'setup');
-      setAuthUserId(owner?.id??loadedUsers.find(user=>user.is_active===1&&user.pin_hash&&user.pin_salt)?.id??'local-owner');
+      setAuthUserId('local-owner');
       await refreshDistributionOrders(db);
       await refreshCashSessions(db);
       setTeamVehicles((vehiclesResult.values??[]) as unknown as TeamVehicle[]);
@@ -762,7 +763,7 @@ export default function App() {
       </section>}
 
       {!loading&&!currentUser&&authMode==='setup'&&<section className="panel auth-panel"><div className="panel-heading"><div><h3>إعداد دخول المالك</h3><p>أول مرة خاصك تختار رمز PIN خاص بالمالك. غادي يتخزن كـ hash مملح، ماشي كنص واضح.</p></div></div><form onSubmit={setupOwnerPin}><label>رمز PIN (4 إلى 8 أرقام)<input type="password" inputMode="numeric" autoComplete="new-password" maxLength={8} required value={setupPin} onChange={e=>setSetupPin(e.target.value)} /></label><label>تأكيد رمز PIN<input type="password" inputMode="numeric" autoComplete="new-password" maxLength={8} required value={setupPinConfirm} onChange={e=>setSetupPinConfirm(e.target.value)} /></label><button className="primary-button" disabled={saving}>{saving?'كيتم الإعداد...':'حفظ رمز المالك والدخول'}</button></form></section>}
-      {!loading&&!currentUser&&authMode==='login'&&<section className="panel auth-panel"><div className="panel-heading"><div><h3>تسجيل الدخول</h3><p>اختار المستخدم ودخل رمز PIN ديالو.</p></div></div><form onSubmit={loginUser}><label>المستخدم<select required value={authUserId} onChange={e=>setAuthUserId(e.target.value)}>{authUsers.filter(user=>user.is_active===1&&user.pin_hash&&user.pin_salt).map(user=><option key={user.id} value={user.id}>{user.display_name} · {tr(roleLabels[user.role])}</option>)}</select></label><label>رمز PIN<input type="password" inputMode="numeric" autoComplete="current-password" maxLength={8} required value={authPin} onChange={e=>setAuthPin(e.target.value)} /></label><button className="primary-button" disabled={saving}>{saving?'كيتم التحقق...':'دخول'}</button></form></section>}
+      {!loading&&!currentUser&&authMode==='login'&&<section className="panel auth-panel"><div className="panel-heading"><div><h3>تسجيل الدخول</h3><p>اختار المستخدم ودخل رمز PIN ديالو.</p></div></div><form onSubmit={loginUser}><p className="hint">الدخول الشخصي للمالك فقط</p><label>رمز PIN<input type="password" inputMode="numeric" autoComplete="current-password" maxLength={8} required value={authPin} onChange={e=>setAuthPin(e.target.value)} /></label><button className="primary-button" disabled={saving}>{saving?'كيتم التحقق...':'دخول'}</button></form></section>}
       {currentUser?.role==='order_rep'&&repository&&<div className="content-grid">
         <section id="role-orders" data-section="management" className="panel team-panel">
           <div className="panel-heading"><div><h3>تسجيل طلب محل</h3><p>سجل الكميات المطلوبة من المحل وأرسلها للديبو للتحضير</p></div><span className="step-mark">طلب جديد</span></div>
