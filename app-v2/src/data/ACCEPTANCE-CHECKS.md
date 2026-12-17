@@ -19,7 +19,7 @@ These are acceptance requirements, not claims that every item has passed on a ph
 
 ## Phase 2 field workflow additions
 
-14. Products support up to five ordered local photos in `product_images` (migration 013), with the first photo mirrored to `products.image_local_uri` for compatibility. The editor supports multi-select from the gallery and a separate camera capture action; cards open the photo gallery.
+14. Products support up to five ordered local photos in `product_images` (migration 013), with the first photo mirrored to `products.image_local_uri` for compatibility. The editor supports multi-select from the gallery and a separate camera capture action; images are resized/compressed before SQLite storage; cards open the photo gallery. Sale-card availability must reflect the selected warehouse/car source, and unavailable items cannot be selected.
 15. Driver route proof is a preserved legacy capability and is not exposed in the single-owner workspace; no owner workflow may require staff or driver accounts.
 16. Arabic, French, and English can be selected; the current language pack translates the main navigation, role labels, and shared shell. Full translation of every workflow label is still a release task.
 17. Backup/restore exports the SQLite database, including product photo rows, and encrypts the external backup with AES-256-GCM and a password-derived key. Restore validates the backup and captures a safety export before replacing current data.
@@ -27,3 +27,4 @@ These are acceptance requirements, not claims that every item has passed on a ph
 19. Physical Android verification is mandatory for camera/gallery permissions, signature touch handling, large-photo storage, restore/reopen, print-to-PDF, and offline operation. CI build success is not a substitute for a real-device test.
 
 20. Personal mode authenticates only the seeded local owner; legacy team/user/vehicle records and their historical references remain in the database and are not deleted.
+21. Vehicle sales, collected-cash session updates, and stock deductions commit or roll back together; vehicle cash sessions are scoped to the business date and are reconciled when the vehicle day closes.
