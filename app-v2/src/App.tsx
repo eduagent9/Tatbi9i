@@ -1074,6 +1074,7 @@ export default function App() {
         </section>
         <section id="sales-section" data-section="sales" className="panel sales-panel"><div className="panel-heading"><div><h3>فاتورة بيع جديدة</h3><p>فاتورة متعددة المنتجات مع تخفيض وأداء جزئي</p></div><span className="step-mark">05</span></div>
           <form onSubmit={submitSale}>
+            <label>مصدر المخزون<select required value={saleLocationId} onChange={e=>{setSaleLocationId(e.target.value);setSaleLines([{productId:'',quantity:'1'}]);}}><option value="">اختار المستودع أو السيارة</option>{saleStockLocations.map(location=><option key={location.id} value={location.id}>{location.location_type==='depot'?'المستودع · ':'السيارة · '}{location.label}</option>)}</select></label>
             <label>الزبون<select required value={saleCustomerId} onChange={e => setSaleCustomerId(e.target.value)}><option value="">اختار الزبون</option>{customers.map(customer => <option key={customer.id} value={customer.id}>{customer.name}</option>)}</select></label>
             {saleLines.map((line,index)=><div className="sale-line" key={index}>
               <ProductCardPicker products={products} stockByProduct={saleLocationStock} value={line.productId} onImagesClick={openProductGallery} quantity={Number(line.quantity)||1} onQuantityChange={quantity=>setSaleLines(current=>current.map((item,i)=>i===index?{...item,quantity:String(quantity)}:item))} onChange={value=>setSaleLines(current=>current.map((item,i)=>i===index?{...item,productId:value}:item))}/>
