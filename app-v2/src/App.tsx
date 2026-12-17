@@ -144,10 +144,10 @@ export default function App() {
     if(!files.length)return;
     if(form.imageLocalUris.length+files.length>5){setError('يمكن إضافة خمس صور كحد أقصى للمنتج.');input.value='';return;}
     if(files.some(file=>!file.type.startsWith('image/'))){setError('اختار ملفات صور صالحة فقط.');input.value='';return;}
-    if(files.some(file=>file.size>3*1024*1024)){setError('كل صورة خاصها تكون أقل من 3 ميغابايت.');input.value='';return;}
+    if(files.some(file=>file.size>10*1024*1024)){setError('كل صورة خاصها تكون أقل من 10 ميغابايت قبل الضغط.');input.value='';return;}
     setPhotoLoading(true);
     try{
-      const loaded=await Promise.all(files.map(compressProductImage));
+      const loaded:string[]=[];for(const file of files)loaded.push(await compressProductImage(file));
       setForm(current=>({...current,imageLocalUris:[...current.imageLocalUris,...loaded]}));
       setError('');
     }catch(reason){setError(reason instanceof Error?reason.message:'تعذر قراءة الصور.');}
