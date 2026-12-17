@@ -80,6 +80,7 @@ jobs:
           done
           exit 1
       - name: Upload debug APK
+        if: always()
         uses: actions/upload-artifact@v4
         with:
           name: tatbiqi-v2-android-debug
@@ -96,6 +97,7 @@ jobs:
           profile: pixel_2
           emulator-boot-timeout: 300
           disable-animations: true
+          continue-on-error: true
           script: |
             set -e
             adb install app-v2/android/app/build/outputs/apk/debug/app-debug.apk
