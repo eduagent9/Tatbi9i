@@ -1,14 +1,13 @@
-import {useCallback,useEffect,useMemo,useState} from 'react';
+import {useCallback,useEffect,useMemo,useState,type FormEvent} from 'react';
 import {openAppDatabase} from '../data/sqlite-database';
 import {StockRepository} from '../data/stock';
 import {StockLocationRepository} from '../data/stock-locations';
 
-type Product={id:string;name:string};
 type Location={id:string;label:string;location_type:'depot'|'vehicle';vehicle_id:string|null};
 type Balance={product_id:string;product_name:string;location_id:string;location_label:string;variant_id:string|null;batch_id:string|null;batch_code:string|null;quantity:number};
-type Props={ownerId:string;products:Product[]};
+type Props={ownerId:string};
 
-export function PersonalStockPanel({ownerId,products}:Props){
+export function PersonalStockPanel({ownerId}:Props){
  const [locations,setLocations]=useState<Location[]>([]);
  const [balances,setBalances]=useState<Balance[]>([]);
  const [sourceId,setSourceId]=useState('');
@@ -50,14 +49,14 @@ export function PersonalStockPanel({ownerId,products}:Props){
   await load();
   setNotice('تسجلات السيارة ومخزنها بنجاح.');
  }
- async function transfer(e:React.FormEvent){
+ async function transfer(e:FormEvent){
   e.preventDefault();setError('');setNotice('');
-  if(!selected)throw new Error('اختار منتجاً متوفراً فالمستودع.');
-  const amount=Number(quantity);
-  if(!Number.isFinite(amount)||amount<=0||amount>selected.quantity)throw new Error('الكمية خاصها تكون موجبة وما تفوتش المتوفر.');
-  if(!sourceId||!targetId||sourceId===targetId)throw new Error('اختار المستودع والسيارة بشكل صحيح.');
   setBusy(true);
   try{
+   if(!selected)throw new Error('اختار منتجاً متوفراً فالمستودع.');
+   const amount=Number(quantity);
+   if(!Number.isFinite(amount)||amount<=0||amount>selected.quantity)throw new Error('الكمية خاصها تكون موجبة وما تفوتش المتوفر.');
+   if(!sourceId||!targetId||sourceId===targetId)throw new Error('اختار المستودع والسيارة بشكل صحيح.');
    const db=await openAppDatabase();
    await new StockRepository(db).record({id:crypto.randomUUID(),productId:selected.product_id,variantId:selected.variant_id,batchId:selected.batch_id,fromLocationId:sourceId,toLocationId:targetId,quantity:amount,movementType:'load_vehicle',referenceType:'personal_vehicle_load',performedBy:ownerId,responsibleUserId:ownerId,note:'تحميل من المستودع إلى السيارة'});
    setQuantity('1');setBalanceKey('');await load();setNotice('تحولت الكمية للسيارة بلا ما تتسجل كعملية بيع.');
