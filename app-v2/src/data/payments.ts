@@ -1,9 +1,10 @@
 import type { SqliteExecutor } from './sqlite-database';
+import {localBusinessDate} from './dates';
 
 export type CollectionMethod = 'cash' | 'bank' | 'other';
 export interface InvoiceCollectionInput {
   id: string; invoiceId: string; amountMinor: number; method: CollectionMethod;
-  receivedBy: string; note?: string;
+  receivedBy: string; note?: string; vehicleId?:string|null;
 }
 export interface InvoiceBalance {
   invoiceId: string; customerId: string; totalMinor: number; collectedMinor: number; dueMinor: number;
@@ -68,6 +69,12 @@ export class PaymentRepository {
     const timestamp=this.now();
     await this.db.beginTransaction();
     try {
+      const vehicleId=input.vehicleId?.trim()||null;
+      const businessDate=localBusinessDate(timestamp);
+      if(vehicleId&&input.method==='cash'){
+        const openDay=await this.db.query("SELECT id FROM vehicle_day_sessions WHERE vehicle_id=? AND responsible_user_id=? AND business_date=? AND status='open' LIMIT 1",[vehicleId,receivedBy,businessDate]);
+        if(!openDay.values?.length)throw new Error('خاصك تفتح جلسة السيارة قبل تحصيل الدين نقداً منها.');
+      }
       const balance=await this.getInvoiceBalance(invoiceId);
       if(balance.status==='returned') throw new Error('ما يمكنش تسديد فاتورة مرتجعة بالكامل.');
       if(amountMinor>balance.dueMinor) throw new RangeError('مبلغ التسديد أكبر من الدين المتبقي.');
@@ -83,6 +90,15 @@ export class PaymentRepository {
          VALUES (?,?,?,?,?,?,?)`,
         [this.makeId(),receivedBy,'invoice.payment_received','invoice',invoiceId,JSON.stringify({amountMinor,method:input.method,collectedMinor:nextCollected,dueMinor:balance.dueMinor-amountMinor}),timestamp],
       );
+      if(vehicleId&&input.method==='cash'){
+        const cashSession=await this.db.query("SELECT id FROM cash_sessions WHERE user_id=? AND vehicle_id=? AND status='open' AND date(opened_at,'localtime')=? ORDER BY opened_at DESC LIMIT 1",[receivedBy,vehicleId,businessDate]);
+        if(cashSession.values?.[0]){
+          await this.db.run('UPDATE cash_sessions SET expected_cash_minor=expected_cash_minor+? WHERE id=?',[amountMinor,String(cashSession.values[0].id)]);
+        }else{
+          await this.db.run("INSERT INTO cash_sessions (id,user_id,vehicle_id,opened_at,opening_cash_minor,expected_cash_minor,status) VALUES (?,?,?,?,0,?,'open')",[this.makeId(),receivedBy,vehicleId,timestamp,amountMinor]);
+        }
+        await this.db.run("UPDATE vehicle_day_sessions SET expected_cash_minor=expected_cash_minor+? WHERE vehicle_id=? AND responsible_user_id=? AND business_date=? AND status='open'",[amountMinor,vehicleId,receivedBy,businessDate]);
+      }
       await this.db.commitTransaction();
       return {...balance,collectedMinor:nextCollected,dueMinor:balance.dueMinor-amountMinor};
     } catch(error) {
