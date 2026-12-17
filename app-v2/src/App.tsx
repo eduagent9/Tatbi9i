@@ -1085,7 +1085,7 @@ export default function App() {
           </div>
         </section>
         <InvoiceArchivePanel onSelect={invoice=>setLastInvoice(invoice)}/>
-        <PersonalStockPanel ownerId={currentUser.id}/>
+        <PersonalStockPanel ownerId={currentUser.id} onLocationCreated={id=>{void openAppDatabase().then(async db=>{const result=await db.query("SELECT sl.id,sl.label,sl.location_type,sl.vehicle_id FROM stock_locations sl WHERE sl.is_active=1 ORDER BY CASE sl.location_type WHEN 'depot' THEN 0 ELSE 1 END,sl.label");setSaleStockLocations((result.values??[]) as unknown as typeof saleStockLocations);setSaleLocationId(id);});}}/>
       </div>}
       {currentUser&&(currentUser.role==='depot_manager'||currentUser.role==='delivery_driver'||currentUser.role==='van_sales')&&<div className="content-grid">{currentUser.role==='depot_manager'&&<InvoiceArchivePanel onSelect={invoice=>setLastInvoice(invoice)}/>}<DistributionOperationsPanel user={currentUser} users={teamUsers} vehicles={teamVehicles} customers={customers} products={products}/></div>}
       <footer>تطبيقي · بيانات التطوير محلية على الجهاز · لا تستعملها للمحاسبة الفعلية بعد</footer>
