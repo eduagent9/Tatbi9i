@@ -53,7 +53,7 @@ export function DistributionOperationsPanel({user,users,vehicles,customers,produ
  const [notice,setNotice]=useState('');
 
  const canManage= user.role==='owner'||user.role==='depot_manager';
- const assignedVehicle=vehicles.find(v=>user.role==='owner'?(v.vehicle_type==='van_sales'&&!v.assigned_user_id):(v.vehicle_type==='delivery'||v.vehicle_type==='van_sales')&&v.assigned_user_id===user.id);
+ const assignedVehicle=vehicles.find(v=>user.role==='owner'?(v.vehicle_type==='van_sales'&&(!v.assigned_user_id||v.assigned_user_id===user.id)):(v.vehicle_type==='delivery'||v.vehicle_type==='van_sales')&&v.assigned_user_id===user.id);
  const load=useCallback(async()=>{
   const db=await openAppDatabase(),repo=new DistributionRepository(db);
   const [r,s,o,a,g,c]=await Promise.all([
