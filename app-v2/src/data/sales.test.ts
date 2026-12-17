@@ -63,6 +63,7 @@ describe('SalesRepository',()=>{
       .createWithVehicleCashSession({...base,vehicleId:'vehicle-1',collectedMinor:500});
     expect(result.dueMinor).toBe(550);
     expect(calls.some(call=>call.sql.includes('INSERT INTO cash_sessions'))).toBe(true);
+    expect(calls.some(call=>call.sql.includes('UPDATE vehicle_day_sessions SET expected_cash_minor=expected_cash_minor+?')&&call.values?.[0]===500)).toBe(true);
     expect(db.query).toHaveBeenCalledWith(expect.stringContaining('FROM vehicle_day_sessions'),['vehicle-1','u1','2026-11-20']);
     expect(db.query).toHaveBeenCalledWith(expect.stringContaining("date(opened_at,'localtime')=?"),['u1','vehicle-1','2026-11-20']);
     expect(db.beginTransaction).toHaveBeenCalledOnce();
