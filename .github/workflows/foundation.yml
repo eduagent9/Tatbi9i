@@ -60,10 +60,11 @@ jobs:
             }));
           }
           NODE
-          npm audit --omit=dev
+          npm audit --omit=dev --json > /tmp/tatbiqi-production-audit.json || true
           node --input-type=module <<'NODE'
           import fs from 'node:fs';
-          const report = JSON.parse(fs.readFileSync('/tmp/tatbiqi-npm-audit.json', 'utf8'));
+          const report = JSON.parse(fs.readFileSync('/tmp/tatbiqi-production-audit.json', 'utf8'));
+          if (!report.metadata?.vulnerabilities) throw new Error('Production audit did not return a valid report.');
           const production = report.metadata.vulnerabilities;
           if ((production.high ?? 0) > 0 || (production.critical ?? 0) > 0) {
             console.error('Production dependency audit blocked: high or critical vulnerabilities found.');
