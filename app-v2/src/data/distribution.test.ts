@@ -99,11 +99,28 @@ describe('DistributionRepository',()=>{
  });
 
  it('opens a van-sales vehicle day with opening float and assigned seller',async()=>{
-  const db=makeDb(sql=>sql.includes('FROM vehicles WHERE id=?')?[{id:'van1',vehicle_type:'van_sales',assigned_user_id:'seller1'}]:[]);
+  const db=makeDb(sql=>sql.includes('FROM vehicles v')?[{id:'van1',vehicle_type:'van_sales',assigned_user_id:'seller1',responsible_role:'van_sales'}]:[]);
   const repo=new DistributionRepository(db,()=> '2026-11-21T08:00:00Z',()=> 'generated');
   await repo.startVehicleDay({id:'day1',vehicleId:'van1',responsibleUserId:'seller1',businessDate:'2026-11-21',openingCashMinor:1000,expectedCashMinor:2500});
   expect(db.run).toHaveBeenCalledWith(expect.stringContaining('INSERT INTO vehicle_day_sessions'),expect.arrayContaining([1000,3500]));
   expect(db.commitTransaction).toHaveBeenCalledOnce();
+ });
+
+ it('allows the personal owner to open their unassigned van-sales vehicle day',async()=>{
+  const db=makeDb(sql=>sql.includes('FROM vehicles v')?[{id:'personal-car',vehicle_type:'van_sales',assigned_user_id:null,responsible_role:'owner'}]:[]);
+  const repo=new DistributionRepository(db,()=> '2026-11-21T08:00:00Z',()=> 'generated');
+  await repo.startVehicleDay({id:'owner-day',vehicleId:'personal-car',responsibleUserId:'local-owner',businessDate:'2026-11-21',openingCashMinor:500,expectedCashMinor:0});
+  expect(db.run).toHaveBeenCalledWith(expect.stringContaining('INSERT INTO vehicle_day_sessions'),expect.arrayContaining(['owner-day','personal-car','local-owner']));
+  expect(db.commitTransaction).toHaveBeenCalledOnce();
+ });
+
+ it('does not let the owner open a vehicle assigned to another team member',async()=>{
+  const db=makeDb(sql=>sql.includes('FROM vehicles v')?[{id:'team-car',vehicle_type:'van_sales',assigned_user_id:'seller1',responsible_role:'owner'}]:[]);
+  const repo=new DistributionRepository(db);
+  await expect(repo.startVehicleDay({id:'owner-day',vehicleId:'team-car',responsibleUserId:'local-owner',businessDate:'2026-11-21',openingCashMinor:0,expectedCashMinor:0}))
+   .rejects.toThrow('السيارة ماشي سيارة نشيطة معيّنة');
+  expect(db.rollbackTransaction).toHaveBeenCalledOnce();
+  expect(db.commitTransaction).not.toHaveBeenCalled();
  });
 
  it('assigns an attached ready order to the route vehicle when it was unassigned',async()=>{
