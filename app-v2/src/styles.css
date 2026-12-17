@@ -335,3 +335,17 @@ input:focus,select:focus{border-color:#4f9682;box-shadow:0 0 0 3px #4f96821c}
 .field-product-quantity button{height:36px;border:1px solid #d6e5e3;border-radius:10px;background:#f3f8f7;color:#176b68;font-size:20px;font-weight:800}
 .field-product-quantity button:disabled{opacity:.4}
 .field-product-quantity output{text-align:center;font-size:14px;font-weight:800;color:#244b53;font-variant-numeric:tabular-nums}
+
+
+/* Product photo gallery and multi-photo editor */
+.field-product-image-button{display:block;position:relative;width:100%;padding:0;border:0;border-radius:14px 14px 0 0;overflow:hidden;background:#f3f7f6;color:inherit;cursor:zoom-in}
+.field-product-photo-count{position:absolute;inset-inline-end:8px;bottom:8px;padding:4px 8px;border-radius:999px;background:rgba(18,37,39,.78);color:#fff;font-size:11px}
+.product-photo-preview-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(92px,1fr));gap:10px;margin:12px 0}
+.product-photo-preview-grid .product-photo-preview{min-width:0;margin:0;padding:7px;border:1px solid #dce8e6;border-radius:12px;background:#f8fbfa}
+.product-photo-preview-grid .product-photo-preview img{display:block;width:100%;aspect-ratio:1;object-fit:cover;border-radius:8px}
+.product-photo-preview-grid .product-photo-preview button{width:100%;margin-top:6px;padding:6px;font-size:12px}
+.product-gallery-overlay{position:fixed;inset:0;z-index:1000;display:grid;place-items:center;padding:16px;background:rgba(7,20,22,.82)}
+.product-gallery-dialog{width:min(100%,560px);max-height:92dvh;display:flex;flex-direction:column;gap:12px;padding:14px;border:1px solid #d9e6e3;border-radius:18px;background:#fff;box-shadow:0 20px 70px rgba(0,0,0,.3)}
+.product-gallery-heading,.product-gallery-controls{display:flex;align-items:center;justify-content:space-between;gap:10px}
+.product-gallery-dialog>img{display:block;width:100%;max-height:68dvh;object-fit:contain;border-radius:12px;background:#f4f7f6}
+.product-gallery-controls span{font-weight:700;font-variant-numeric:tabular-nums}
