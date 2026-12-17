@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useState, type FormEvent } from 'react';
 import { formatMad, formatSignedMad, madToMinorUnits } from './data/money';
-import { hashPin, isValidPin, verifyPin } from './data/auth';
+import { getPersonalOwner, hashPin, isValidPin, verifyPin } from './data/auth';
 import { canPerform, type AppPermission } from './data/permissions';
 import { getWorkspaceNavigation } from './data/workspace-navigation';
 import { canLoadDistributionOrder, canTransitionDistributionOrder } from './data/distribution-workflow';
@@ -122,7 +122,7 @@ export default function App() {
       const loadedUsers=(usersResult.values??[]) as unknown as AuthUser[];
       setTeamUsers(loadedUsers);
       // Personal mode: retain legacy team records for audit/history, but only the local owner can sign in.
-      const owner=loadedUsers.find(user=>user.id==='local-owner');
+      const owner=getPersonalOwner(loadedUsers);
       setAuthUsers(owner?[owner]:[]);
       setAuthMode(owner?.pin_hash&&owner?.pin_salt?'login':'setup');
       setAuthUserId('local-owner');
