@@ -76,6 +76,19 @@ describe('ProductRepository', () => {
     expect(db.run).toHaveBeenCalledWith(expect.stringContaining('INSERT INTO barcodes'),['p1:barcode','p1','6119999','piece',1]);
     expect(db.commitTransaction).toHaveBeenCalledOnce();
   });
+
+  it('replaces a product gallery atomically and updates the legacy primary image',async()=>{
+    const db=fakeDb(),repo=new ProductRepository(db);
+    const photos=['data:image/jpeg;base64,first','data:image/png;base64,second'];
+    await repo.update({id:'p1',name:'ماء',purchaseCostMinor:100,salePriceMinor:150,imageLocalUris:photos});
+    expect(db.run).toHaveBeenCalledWith(expect.stringContaining('DELETE FROM product_images'),['p1']);
+    const inserts=vi.mocked(db.run).mock.calls.filter(call=>String(call[0]).includes('INSERT INTO product_images'));
+    expect(inserts).toHaveLength(2);
+    expect(inserts.map(call=>call[1]?.[3])).toEqual([0,1]);
+    expect(db.run).toHaveBeenCalledWith(expect.stringContaining('UPDATE products'),expect.arrayContaining([photos[0]]));
+    expect(db.commitTransaction).toHaveBeenCalledOnce();
+  });
+
   it('rolls back product edits when a replacement barcode conflicts',async()=>{
     const db=fakeDb(true),repo=new ProductRepository(db);
     await expect(repo.update({id:'p1',name:'ماء',purchaseCostMinor:1,salePriceMinor:2,barcode:'duplicate'})).rejects.toThrow('barcode exists');
