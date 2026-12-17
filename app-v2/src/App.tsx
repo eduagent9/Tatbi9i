@@ -109,7 +109,7 @@ export default function App() {
   useEffect(()=>{localStorage.setItem('tatbiqi.language',language);document.documentElement.lang=language;document.documentElement.dir=language==='ar'?'rtl':'ltr';},[language]);
   const tr=(key:Parameters<typeof translate>[1])=>translate(language,key);
   const openProductGallery=(images:string[],name:string)=>{if(images.length)setProductGallery({name,images,index:0});};
-  const openProductGallery=(images:string[],name:string)=>{if(images.length)setProductGallery({name,images,index:0});};
+
   const workspaceNavigation=currentUser?getWorkspaceNavigation(currentUser.role,tr):[];
   const browserPreview=Capacitor.getPlatform()==='web'&&new URLSearchParams(window.location.search).get('preview')==='1';
 
