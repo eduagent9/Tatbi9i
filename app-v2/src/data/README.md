@@ -23,3 +23,4 @@
 - Release gates: runtime migration and persistence checks on a real Android device; camera/gallery and barcode checks; backup/restore round-trip; owner-only authentication and offline sale/stock scenarios; invoice PDF/printing verification; stable Android signing for repeat updates; and SQLCipher/plugin licensing review.
 
 - Migration 014 adds an optional vehicle reference to expenses and repairs any already-open vehicle-day cash totals from same-day cash sessions. The vehicle-day expected cash field is the live cash ledger: opening float + cash sales/collections − car-paid cash expenses; close reconciles that stored ledger and closes same-day cash sessions.
+- Migration 015 adds an optional vehicle reference to customer refunds. Cash refunds paid from the car reduce the same live vehicle-day cash ledger, with an open-day and sufficient-cash guard.
