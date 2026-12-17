@@ -1,5 +1,9 @@
 name: Validate app v2 foundation
 
+concurrency:
+  group: tatbiqi-foundation-${{ github.ref }}
+  cancel-in-progress: true
+
 on:
   push:
     branches:
