@@ -5,9 +5,9 @@ import {StockLocationRepository} from '../data/stock-locations';
 
 type Location={id:string;label:string;location_type:'depot'|'vehicle';vehicle_id:string|null};
 type Balance={product_id:string;product_name:string;location_id:string;location_label:string;variant_id:string|null;batch_id:string|null;batch_code:string|null;quantity:number};
-type Props={ownerId:string};
+type Props={ownerId:string;onLocationCreated?:(locationId:string)=>void};
 
-export function PersonalStockPanel({ownerId}:Props){
+export function PersonalStockPanel({ownerId,onLocationCreated}:Props){
  const [locations,setLocations]=useState<Location[]>([]);
  const [balances,setBalances]=useState<Balance[]>([]);
  const [sourceId,setSourceId]=useState('');
@@ -47,6 +47,7 @@ export function PersonalStockPanel({ownerId}:Props){
   await new StockLocationRepository(db).create({id,label:'سيارتي',kind:'vehicle',vehicleCode:'CAR-01',vehicleType:'van_sales',createdBy:ownerId});
   setTargetId(id);
   await load();
+  onLocationCreated?.(id);
   setNotice('تسجلات السيارة ومخزنها بنجاح.');
  }
  async function transfer(e:FormEvent){
