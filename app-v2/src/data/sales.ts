@@ -130,6 +130,7 @@ export class SalesRepository {
            FROM stock_balances sb
            LEFT JOIN product_batches pb ON pb.id=sb.batch_id
            WHERE sb.product_id=? AND sb.variant_id IS ? AND sb.location_id=? AND sb.quantity>0
+             AND (sb.batch_id IS NULL OR pb.expiry_date IS NULL OR pb.expiry_date>=date('now','localtime'))
            ORDER BY CASE WHEN pb.expiry_date IS NULL THEN 1 ELSE 0 END, pb.expiry_date, sb.updated_at, sb.id`,
           [Number(line.product.purchase_cost_minor),line.product.id,line.variantId,locationId],
         );
