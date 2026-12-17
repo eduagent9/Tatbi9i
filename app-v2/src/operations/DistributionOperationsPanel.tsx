@@ -13,11 +13,11 @@ type RouteOrder={id:string;order_number:string;customer_id:string};
 type RouteRow={id:string;route_code:string;name:string;planned_date:string;vehicle_label:string;driver_user_id:string;driver_name:string;status:'planned'|'started'|'completed'|'cancelled';stop_count:number};
 type StopRow={id:string;route_id:string;stop_order:number;customer_id:string;customer_name:string;order_id:string|null;status:string;failure_reason:string|null};
 type VehicleStockRow={product_id:string;product_name:string;variant_id:string|null;variant_name:string|null;batch_id:string|null;batch_code:string|null;quantity:number};
-type Props={user:User;users:User[];vehicles:Vehicle[];customers:Customer[];products:Product[]};
+type Props={user:User;users:User[];vehicles:Vehicle[];customers:Customer[];products:Product[];onStockChanged?:()=>void};
 
 const statusLabel:Record<string,string>={planned:'مخططة',started:'جارية',completed:'مكتملة',cancelled:'ملغاة',pending:'في الانتظار',arrived:'وصل',partially_delivered:'تسليم جزئي',delivered:'تم التسليم',failed:'تعذر التسليم',skipped:'تم تجاوزها'};
 
-export function DistributionOperationsPanel({user,users,vehicles,customers,products}:Props){
+export function DistributionOperationsPanel({user,users,vehicles,customers,products,onStockChanged}:Props){
  const [routes,setRoutes]=useState<RouteRow[]>([]);
  const [stops,setStops]=useState<StopRow[]>([]);
  const [readyOrders,setReadyOrders]=useState<RouteOrder[]>([]);
@@ -94,7 +94,7 @@ export function DistributionOperationsPanel({user,users,vehicles,customers,produ
 
  async function action(fn:()=>Promise<void>,success:string){
   setError('');setNotice('');setBusy(true);
-  try{await fn();await load();setNotice(success);}
+  try{await fn();await load();onStockChanged?.();setNotice(success);}
   catch(e){setError(e instanceof Error?e.message:'تعذرت العملية.');}
   finally{setBusy(false);}
  }
