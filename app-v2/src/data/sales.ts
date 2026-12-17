@@ -56,6 +56,7 @@ export class SalesRepository {
             [this.makeId(),sellerUserId,vehicleId,timestamp,collectedMinor],
           );
         }
+        await this.db.run("UPDATE vehicle_day_sessions SET expected_cash_minor=expected_cash_minor+? WHERE vehicle_id=? AND responsible_user_id=? AND business_date=? AND status='open'",[collectedMinor,vehicleId,sellerUserId,businessDate]);
       }
       await this.db.commitTransaction();
       return result;
