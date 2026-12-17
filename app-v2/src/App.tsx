@@ -34,6 +34,34 @@ type AuthUser = TeamUser & { pin_salt:string|null; pin_hash:string|null };
 type TeamVehicle = { id:string; code:string; label:string; vehicle_type:'van_sales'|'delivery'; assigned_user_id:string|null; assigned_name:string|null };
 const roleLabels:Record<TeamUser['role'],TranslationKey>={owner:'owner',depot_manager:'depot_manager',order_rep:'order_rep',van_sales:'van_sales',delivery_driver:'delivery_driver'};
 
+async function compressProductImage(file:File):Promise<string>{
+  return new Promise((resolve,reject)=>{
+    const objectUrl=URL.createObjectURL(file);
+    const image=new Image();
+    const release=()=>URL.revokeObjectURL(objectUrl);
+    image.onerror=()=>{release();reject(new Error('تعذر فتح الصورة المختارة.'));};
+    image.onload=()=>{
+      release();
+      const maxEdge=900,scale=Math.min(1,maxEdge/Math.max(image.naturalWidth,image.naturalHeight));
+      const canvas=document.createElement('canvas');
+      canvas.width=Math.max(1,Math.round(image.naturalWidth*scale));
+      canvas.height=Math.max(1,Math.round(image.naturalHeight*scale));
+      const context=canvas.getContext('2d');
+      if(!context){reject(new Error('تعذر تجهيز الصورة على هذا الجهاز.'));return;}
+      context.drawImage(image,0,0,canvas.width,canvas.height);
+      canvas.toBlob(blob=>{
+        if(!blob){reject(new Error('تعذر ضغط الصورة.'));return;}
+        if(blob.size>650*1024){reject(new Error('الصورة كبيرة حتى من بعد الضغط؛ اختار صورة أصغر.'));return;}
+        const reader=new FileReader();
+        reader.onload=()=>resolve(String(reader.result??''));
+        reader.onerror=()=>reject(new Error('تعذر قراءة الصورة المضغوطة.'));
+        reader.readAsDataURL(blob);
+      },'image/jpeg',0.74);
+    };
+    image.src=objectUrl;
+  });
+}
+
 export default function App() {
   const [repository, setRepository] = useState<ProductRepository | null>(null);
   const [products, setProducts] = useState<ProductRecord[]>([]);
@@ -119,9 +147,7 @@ export default function App() {
     if(files.some(file=>file.size>3*1024*1024)){setError('كل صورة خاصها تكون أقل من 3 ميغابايت.');input.value='';return;}
     setPhotoLoading(true);
     try{
-      const loaded=await Promise.all(files.map(file=>new Promise<string>((resolve,reject)=>{
-        const reader=new FileReader();reader.onload=()=>resolve(String(reader.result??''));reader.onerror=()=>reject(new Error('تعذر قراءة إحدى الصور.'));reader.readAsDataURL(file);
-      })));
+      const loaded=await Promise.all(files.map(compressProductImage));
       setForm(current=>({...current,imageLocalUris:[...current.imageLocalUris,...loaded]}));
       setError('');
     }catch(reason){setError(reason instanceof Error?reason.message:'تعذر قراءة الصور.');}
