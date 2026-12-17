@@ -25,7 +25,12 @@ export function PersonalStockPanel({ownerId,onLocationCreated,onStockChanged}:Pr
    db.query(`SELECT sb.product_id,p.name AS product_name,sb.location_id,sl.label AS location_label,sb.variant_id,sb.batch_id,pb.batch_code,sb.quantity
     FROM stock_balances sb JOIN products p ON p.id=sb.product_id JOIN stock_locations sl ON sl.id=sb.location_id
     LEFT JOIN product_batches pb ON pb.id=sb.batch_id
-    WHERE sb.quantity>0 AND sl.is_active=1 ORDER BY sl.label,p.name,pb.batch_code`)
+    WHERE sb.quantity>0 AND sl.is_active=1 AND (sl.location_type='depot' OR sl.id=(
+      SELECT sl2.id FROM stock_locations sl2 JOIN vehicles v2 ON v2.id=sl2.vehicle_id
+      WHERE sl2.location_type='vehicle' AND sl2.is_active=1 AND v2.is_active=1 AND v2.vehicle_type='van_sales'
+        AND (v2.assigned_user_id IS NULL OR v2.assigned_user_id=?)
+      ORDER BY CASE WHEN v2.assigned_user_id=? THEN 0 ELSE 1 END,v2.created_at LIMIT 1
+    )) ORDER BY sl.label,p.name,pb.batch_code`,[ownerId,ownerId])
   ]);
   const nextLocations=(l.values??[]) as unknown as Location[];
   const nextBalances=(b.values??[]) as unknown as Balance[];
