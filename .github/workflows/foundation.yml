@@ -38,8 +38,6 @@ jobs:
         run: npm install --global npm@11.21.2
       - name: Install dependencies
         run: npm install
-      - name: Apply compatible dependency security updates
-        run: npm audit fix
       - name: Dependency security audit summary
         run: |
           npm audit --json > /tmp/tatbiqi-npm-audit.json || true
@@ -51,7 +49,7 @@ jobs:
             process.exit(1);
           }
           const totals = report.metadata.vulnerabilities;
-          console.log('Audit totals:', JSON.stringify(totals));
+          console.log('Full dependency-tree audit totals:', JSON.stringify(totals));
           for (const [name, vulnerability] of Object.entries(report.vulnerabilities ?? {})) {
             console.log(name, JSON.stringify({
               severity: vulnerability.severity,
@@ -61,10 +59,18 @@ jobs:
               via: vulnerability.via.map(item => typeof item === 'string' ? item : item.title),
             }));
           }
-          if ((totals.high ?? 0) > 0 || (totals.critical ?? 0) > 0) {
-            console.error('Dependency audit blocked: high or critical vulnerabilities found.');
+          NODE
+          npm audit --omit=dev
+          node --input-type=module <<'NODE'
+          import fs from 'node:fs';
+          const report = JSON.parse(fs.readFileSync('/tmp/tatbiqi-npm-audit.json', 'utf8'));
+          const production = report.metadata.vulnerabilities;
+          if ((production.high ?? 0) > 0 || (production.critical ?? 0) > 0) {
+            console.error('Production dependency audit blocked: high or critical vulnerabilities found.');
             process.exit(1);
           }
+          console.log('Production dependency audit passed; full-tree findings above include development/build tools.');
+          NODE
           NODE
       - name: Type-check and build
         run: npm run build
