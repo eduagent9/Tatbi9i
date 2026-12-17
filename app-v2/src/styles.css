@@ -324,3 +324,14 @@ input:focus,select:focus{border-color:#4f9682;box-shadow:0 0 0 3px #4f96821c}
 .owner-legacy-orders{display:none!important}
 .main-section-nav{position:sticky!important;top:8px!important;bottom:auto!important;inset-inline:auto!important;margin:12px 0 18px!important;border:1px solid #dce7e9!important;border-radius:16px!important;box-shadow:0 5px 22px rgba(23,62,85,.08)!important}
 .app-shell{padding-bottom:24px!important}
+
+/* Product-first quantity control for the personal sales workflow. */
+.field-product-card{display:flex;flex-direction:column;min-width:0}
+.field-product-select{display:flex;flex-direction:column;width:100%;min-width:0;padding:0;border:0;background:transparent;color:inherit;text-align:start;cursor:pointer}
+.field-product-image{aspect-ratio:1/1!important;min-height:112px}
+.field-product-image img{display:block;width:100%;height:100%;object-fit:cover}
+.field-product-details{width:100%;min-height:58px}
+.field-product-quantity{display:grid;grid-template-columns:40px minmax(0,1fr) 40px;align-items:center;gap:8px;padding:7px;border-top:1px solid #e8eeee}
+.field-product-quantity button{height:36px;border:1px solid #d6e5e3;border-radius:10px;background:#f3f8f7;color:#176b68;font-size:20px;font-weight:800}
+.field-product-quantity button:disabled{opacity:.4}
+.field-product-quantity output{text-align:center;font-size:14px;font-weight:800;color:#244b53;font-variant-numeric:tabular-nums}
