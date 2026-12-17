@@ -135,6 +135,6 @@ export function DataBackupPanel() {
     <div className="section-divider"></div>
     <label>كلمة سر النسخة المراد استرجاعها<input type="password" autoComplete="current-password" value={restorePassword} onChange={event=>setRestorePassword(event.target.value)} disabled={busy} /></label>
     <label>استرجاع نسخة احتياطية من الهاتف<input type="file" accept=".tatbiqi,.json,application/json" disabled={busy} onChange={restoreBackup}/></label>
-    <p className="hint">الاسترجاع كيعوض البيانات الحالية. قبل العملية كيتحقق التطبيق من الملف وكيحتافظ مؤقتاً بنسخة أمان من قاعدة البيانات الحالية. النسخ القديمة غير المشفرة كتحتاج تأكيداً صريحاً. ملاحظة: ملفات الصور والتوقيعات المخزنة خارج قاعدة البيانات خاصها اختبار مستقل قبل اعتماد نقل النسخة بين الأجهزة.</p>
+    <p className="hint">الاسترجاع كيعوض البيانات الحالية. قبل العملية كيتحقق التطبيق من الملف وكيحتافظ مؤقتاً بنسخة أمان من قاعدة البيانات الحالية. النسخ القديمة غير المشفرة كتحتاج تأكيداً صريحاً. صور المنتجات محفوظة داخل قاعدة البيانات وكتدخل فالنسخة الاحتياطية؛ خاصنا نتحققو من استرجاعها فعلياً على Android قبل اعتماد النسخة.</p>
   </section>;
 }
