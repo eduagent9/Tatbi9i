@@ -84,12 +84,12 @@ body.barcode-scanner-active .barcode-scanner-overlay{visibility:visible!importan
 @media(max-width:760px){.main-section-nav button{padding:10px 13px;font-size:12px}}
 
 
-/* Keep the main sections reachable at the bottom on Android. */
+/* Keep workspace navigation at the top; avoid a persistent bottom bar. */
 .main-section-nav{
-  position:fixed;
-  top:auto;
-  bottom:0;
-  inset-inline:0;
+  position:sticky;
+  top:8px;
+  bottom:auto;
+  inset-inline:auto;
   z-index:1000;
   display:flex;
   flex-wrap:nowrap;
@@ -102,20 +102,21 @@ body.barcode-scanner-active .barcode-scanner-overlay{visibility:visible!importan
   overflow-y:hidden;
   border:0;
   border-top:1px solid #dce7e9;
-  border-radius:16px 16px 0 0;
+  border:1px solid #dce7e9;
+  border-radius:16px;
   background:rgba(255,255,255,.97);
-  box-shadow:0 -5px 22px rgba(23,62,85,.10);
+  box-shadow:0 5px 22px rgba(23,62,85,.08);
   scrollbar-width:none;
   -webkit-overflow-scrolling:touch;
 }
 .main-section-nav::-webkit-scrollbar{display:none}
 .main-section-nav button{flex:1 0 auto;min-width:max-content;padding:11px 14px}
-.app-shell{padding-bottom:calc(104px + env(safe-area-inset-bottom, 0px))}
+.app-shell{padding-bottom:24px}
 footer{position:static;inset:auto;border-top:0;background:transparent;padding:12px}
 @media(max-width:760px){
   .main-section-nav{padding:8px 8px calc(8px + env(safe-area-inset-bottom, 0px));gap:6px}
   .main-section-nav button{flex:1 0 auto;min-width:max-content;padding:11px 12px;font-size:12px}
-  .app-shell{padding-bottom:calc(104px + env(safe-area-inset-bottom, 0px))}
+  .app-shell{padding-bottom:24px}
 }
 
 
@@ -132,9 +133,9 @@ footer{position:static;inset:auto;border-top:0;background:transparent;padding:12
 .main-section-nav{position:fixed;top:auto;bottom:0;inset-inline:0;z-index:1000;display:flex;flex-wrap:nowrap;justify-content:flex-start;gap:7px;width:100%;margin:0;padding:9px 10px calc(9px + env(safe-area-inset-bottom,0px));overflow-x:auto;overflow-y:hidden;border:0;border-top:1px solid #dce7e9;border-radius:16px 16px 0 0;background:rgba(255,255,255,.97);box-shadow:0 -8px 28px #203c4a14;scrollbar-width:none}
 .main-section-nav button{flex:1 0 auto;min-width:76px;border:1px solid #dce7e9;border-radius:12px;background:#f7faf9;color:#315f66;padding:11px 14px;font:inherit;font-size:12px;font-weight:700;white-space:nowrap;cursor:pointer}
 .main-section-nav button.active{background:#176b68;color:#fff;border-color:#176b68}
-.app-shell{padding-bottom:calc(100px + env(safe-area-inset-bottom,0px))}
+.app-shell{padding-bottom:24px}
 footer{position:static;margin-top:22px}
-@media(max-width:760px){.dashboard-metrics{grid-template-columns:repeat(2,minmax(0,1fr))}.dashboard-welcome{align-items:flex-start;flex-direction:column;padding:18px}.shortcut-grid{grid-template-columns:repeat(3,minmax(0,1fr))}.dashboard-bottom{grid-template-columns:1fr}.main-section-nav button{min-width:72px;padding:10px 12px;font-size:11px}.app-shell{padding:14px 12px calc(102px + env(safe-area-inset-bottom,0px))}}
+@media(max-width:760px){.dashboard-metrics{grid-template-columns:repeat(2,minmax(0,1fr))}.dashboard-welcome{align-items:flex-start;flex-direction:column;padding:18px}.shortcut-grid{grid-template-columns:repeat(3,minmax(0,1fr))}.dashboard-bottom{grid-template-columns:1fr}.main-section-nav button{min-width:72px;padding:10px 12px;font-size:11px}.app-shell{padding:14px 12px 24px}}
 @media(max-width:380px){.shortcut-grid{grid-template-columns:repeat(2,minmax(0,1fr))}.dashboard-metrics article{padding:13px}.dashboard-metrics article strong{font-size:16px}}
 
 .distribution-operations{grid-column:1/-1;display:grid;gap:18px}
@@ -315,3 +316,5 @@ input:focus,select:focus{border-color:#4f9682;box-shadow:0 0 0 3px #4f96821c}
 .settings-checklist{margin:0;padding-inline-start:22px;display:grid;gap:9px}
 .settings-checklist li{line-height:1.6}
 @media(max-width:520px){.settings-info-grid{grid-template-columns:1fr}}
+
+.field-product-toolbar{display:flex;align-items:center;justify-content:space-between;gap:10px;margin:8px 0}.field-product-toolbar>strong{font-size:12px;color:#405e6c}.field-product-columns{display:flex;gap:5px}.field-product-columns button{min-width:30px;padding:5px 9px;border:1px solid #dce7e9;border-radius:8px;background:#fff;color:#315f66;font-weight:700}.field-product-columns button.active{background:#176b68;color:#fff;border-color:#176b68}.field-product-image{aspect-ratio:1/1!important}.field-product-details{min-height:58px}
