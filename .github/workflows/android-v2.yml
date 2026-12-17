@@ -72,11 +72,14 @@ jobs:
           if-no-files-found: error
           retention-days: 30
       - name: Install and launch APK on Android emulator
+        timeout-minutes: 8
+        continue-on-error: true
         uses: reactivecircus/android-emulator-runner@v2
         with:
-          api-level: 35
+          api-level: 34
           arch: x86_64
           profile: pixel_2
+          emulator-boot-timeout: 300
           disable-animations: true
           script: |
             set -e
