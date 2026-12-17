@@ -5,7 +5,7 @@ import { ProductRepository } from './products';
 function fakeDb(failOnBarcode = false, stockQuantity = 0) {
   const db: SqliteExecutor = {
     execute: vi.fn(async () => undefined),
-    query: vi.fn(async (sql: string) => sql.includes('SUM(quantity)') ? ({ values: [{ quantity: stockQuantity }] }) : ({ values: [{ id: 'p1', name: 'ماء', total_stock: 12, barcode: '6110001' }] })),
+    query: vi.fn(async (sql: string) => sql.includes('FROM product_images') ? ({ values: [] }) : sql.includes('SUM(quantity)') ? ({ values: [{ quantity: stockQuantity }] }) : ({ values: [{ id: 'p1', name: 'ماء', total_stock: 12, barcode: '6110001', image_local_uri: null }] })),
     run: vi.fn(async (sql: string) => { if (failOnBarcode && sql.includes('INSERT INTO barcodes')) throw new Error('barcode exists'); }),
     beginTransaction: vi.fn(async () => undefined),
     commitTransaction: vi.fn(async () => undefined),
@@ -29,8 +29,27 @@ describe('ProductRepository', () => {
     const photo='data:image/jpeg;base64,ZmFrZQ==';
     await repo.create({id:'p-photo',name:'عصير',purchaseCostMinor:100,salePriceMinor:150,imageLocalUri:photo});
     expect(db.run).toHaveBeenCalledWith(expect.stringContaining('image_local_uri'),expect.arrayContaining([photo]));
+    expect(db.run).toHaveBeenCalledWith(expect.stringContaining('INSERT INTO product_images'),expect.arrayContaining(['p-photo',photo,0]));
     expect(db.commitTransaction).toHaveBeenCalledOnce();
   });
+
+  it('stores five ordered local photos and mirrors the first photo for compatibility',async()=>{
+    const db=fakeDb(),repo=new ProductRepository(db);
+    const photos=Array.from({length:5},(_,i)=>'data:image/jpeg;base64,photo'+i);
+    await repo.create({id:'p-five',name:'منتج مصور',purchaseCostMinor:100,salePriceMinor:150,imageLocalUris:photos});
+    const inserts=vi.mocked(db.run).mock.calls.filter(call=>String(call[0]).includes('INSERT INTO product_images'));
+    expect(inserts).toHaveLength(5);
+    expect(inserts.map(call=>call[1]?.[3])).toEqual([0,1,2,3,4]);
+    expect(db.run).toHaveBeenCalledWith(expect.stringContaining('INSERT INTO products'),expect.arrayContaining([photos[0]]));
+    expect(db.commitTransaction).toHaveBeenCalledOnce();
+  });
+  it('rejects a sixth product photo before opening a transaction',async()=>{
+    const db=fakeDb(),repo=new ProductRepository(db);
+    const photos=Array.from({length:6},(_,i)=>'data:image/jpeg;base64,photo'+i);
+    await expect(repo.create({id:'p-six',name:'منتج',purchaseCostMinor:1,salePriceMinor:2,imageLocalUris:photos})).rejects.toThrow('خمس صور');
+    expect(db.beginTransaction).not.toHaveBeenCalled();
+  });
+
   it('rolls back product creation if barcode insertion fails', async () => {
     const db = fakeDb(true);
     const repo = new ProductRepository(db);
@@ -46,7 +65,7 @@ describe('ProductRepository', () => {
   it('lists products with stock totals and barcode', async () => {
     const db = fakeDb();
     const rows = await new ProductRepository(db).list();
-    expect(rows[0]).toMatchObject({ id: 'p1', total_stock: 12, barcode: '6110001' });
+    expect(rows[0]).toMatchObject({ id: 'p1', total_stock: 12, barcode: '6110001', image_local_uris: [] });
     expect(db.query).toHaveBeenCalledOnce();
   });
   it('updates catalog details and replaces the barcode without touching stock history',async()=>{
