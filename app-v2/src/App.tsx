@@ -761,6 +761,7 @@ export default function App() {
         :await salesRepository.create(saleInput);
       const repo = repository ?? new ProductRepository(db);
       await refresh(repo);
+      setSaleStockRevision(value=>value+1);
       setCustomers(await new CustomerRepository(db).list());
       setOutstandingInvoices(await new PaymentRepository(db).listOutstanding());
       setSuppliers(await new SupplierRepository(db).list());
