@@ -130,8 +130,9 @@ export function DistributionOperationsPanel({user,users,vehicles,customers,produ
  async function startVehicleDay(){
   if(!assignedVehicle)throw new Error('ما عندكش سيارة معيّنة.');
   const db=await openAppDatabase();
-  const cash=await db.query("SELECT COALESCE(SUM(expected_cash_minor),0) AS amount FROM cash_sessions WHERE vehicle_id=? AND user_id=? AND status='open'",[assignedVehicle.id,user.id]);
-  await new DistributionRepository(db).startVehicleDay({id:crypto.randomUUID(),vehicleId:assignedVehicle.id,responsibleUserId:user.id,businessDate:new Date().toISOString().slice(0,10),openingOdometer:odometer===''?null:Number(odometer),openingCashMinor:madToMinorUnits(Number(openingCash||0)),expectedCashMinor:Number(cash.values?.[0]?.amount??0)});
+  const businessDate=new Date().toISOString().slice(0,10);
+  const cash=await db.query("SELECT COALESCE(SUM(expected_cash_minor),0) AS amount FROM cash_sessions WHERE vehicle_id=? AND user_id=? AND status='open' AND substr(opened_at,1,10)=?",[assignedVehicle.id,user.id,businessDate]);
+  await new DistributionRepository(db).startVehicleDay({id:crypto.randomUUID(),vehicleId:assignedVehicle.id,responsibleUserId:user.id,businessDate,openingOdometer:odometer===''?null:Number(odometer),openingCashMinor:madToMinorUnits(Number(openingCash||0)),expectedCashMinor:Number(cash.values?.[0]?.amount??0)});
  }
  async function closeVehicleDay(){
   if(!vehicleSession)throw new Error('ما كايناش جلسة سيارة مفتوحة.');
