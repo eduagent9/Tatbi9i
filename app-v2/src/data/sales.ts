@@ -41,8 +41,8 @@ export class SalesRepository {
       const result=await this.create({...input,vehicleId},'external');
       if(collectedMinor>0) {
         const active=await this.db.query(
-          "SELECT id FROM cash_sessions WHERE user_id=? AND vehicle_id=? AND status='open' ORDER BY opened_at DESC LIMIT 1",
-          [sellerUserId,vehicleId],
+          "SELECT id FROM cash_sessions WHERE user_id=? AND vehicle_id=? AND status='open' AND substr(opened_at,1,10)=? ORDER BY opened_at DESC LIMIT 1",
+          [sellerUserId,vehicleId,timestamp.slice(0,10)],
         );
         if(active.values?.[0]) {
           await this.db.run('UPDATE cash_sessions SET expected_cash_minor=expected_cash_minor+? WHERE id=?',[collectedMinor,String(active.values[0].id)]);
