@@ -68,7 +68,7 @@ describe('DistributionRepository',()=>{
   const repo=new DistributionRepository(db,()=> '2026-11-21T18:00:00Z',()=> 'generated');
   const result=await repo.closeVehicleDay({sessionId:'day1',responsibleUserId:'driver1',closingOdometer:140,countedCashMinor:17000,counts:[]});
   expect(result).toEqual({cashDifferenceMinor:0,stockVariances:0});
-  expect(db.query).toHaveBeenCalledWith(expect.stringContaining("substr(opened_at,1,10)=?"),['v1','driver1','2026-11-21']);
+  expect(db.query).toHaveBeenCalledWith(expect.stringContaining("date(opened_at,'localtime')=?"),['v1','driver1','2026-11-21']);
   expect(db.run).toHaveBeenCalledWith(expect.stringContaining('SET expected_cash_minor=?'),expect.arrayContaining([17000]));
   expect(db.run).toHaveBeenCalledWith(expect.stringContaining("UPDATE cash_sessions SET status='reconciled'"),['2026-11-21T18:00:00Z','v1','driver1','2026-11-21']);
   expect(db.commitTransaction).toHaveBeenCalledOnce();
