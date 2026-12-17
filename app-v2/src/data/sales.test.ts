@@ -2,7 +2,7 @@ import { describe, expect, it, vi } from 'vitest';
 import type { SqliteExecutor } from './sqlite-database';
 import { SalesRepository } from './sales';
 
-function fakeDb(stock: number[] = [10], failMovement = false, creditLimit = 0, existingDebt = 0, failCashSession = false, activeCashSession = false, openVehicleDay = true) {
+function fakeDb(stock: number[] = [10], failMovement = false, creditLimit = 0, existingDebt = 0, failCashSession = false, activeCashSession = false, openVehicleDay = true, expiredOnly = false) {
   const balances = stock.map((quantity,index)=>({id:'b'+index,batch_id:'batch'+index,quantity,expiry_date:index===0?'2027-01-01':'2027-06-01',unit_cost_minor:index===0?100:300}));
   const calls: Array<{sql:string;values?:unknown[]}> = [];
   const queryCalls: Array<{sql:string;values?:unknown[]}> = [];
@@ -15,7 +15,7 @@ function fakeDb(stock: number[] = [10], failMovement = false, creditLimit = 0, e
       if (sql.includes('AS due_minor')) return {values:[{due_minor:existingDebt}]};
       if (sql.includes('FROM vehicle_day_sessions')) return {values:openVehicleDay?[{id:'day-1'}]:[]};
       if (sql.includes('FROM cash_sessions')) return {values:activeCashSession?[{id:'cash-1'}]:[]};
-      if (sql.includes('FROM stock_balances')) return {values:balances.filter(x=>x.quantity>0).map(x=>({...x}))};
+      if (sql.includes('FROM stock_balances')) return {values:expiredOnly?[]:balances.filter(x=>x.quantity>0).map(x=>({...x}))};
       return {values:[]};
     }),
     run: vi.fn(async (sql:string,values?:unknown[]) => {
@@ -94,6 +94,15 @@ describe('SalesRepository',()=>{
     const {db}=fakeDb([10],false,0,0,true);
     await expect(new SalesRepository(db).createWithVehicleCashSession({...base,vehicleId:'vehicle-1',collectedMinor:500}))
       .rejects.toThrow('cash session insert failed');
+    expect(db.rollbackTransaction).toHaveBeenCalledOnce();
+    expect(db.commitTransaction).not.toHaveBeenCalled();
+  });
+
+  it('rejects sale when the selected location has only expired batches',async()=>{
+    const {db,queryCalls}=fakeDb([10],false,0,0,false,false,true,true);
+    await expect(new SalesRepository(db).create(base)).rejects.toThrow('المخزون غير كافٍ');
+    const stockQuery=queryCalls.find(call=>call.sql.includes('FROM stock_balances'));
+    expect(stockQuery?.sql).toContain("pb.expiry_date>=date('now','localtime')");
     expect(db.rollbackTransaction).toHaveBeenCalledOnce();
     expect(db.commitTransaction).not.toHaveBeenCalled();
   });
