@@ -6,6 +6,7 @@ on:
       - phase1/technical-foundation
       - phase2/distribution-completion
       - phase2/quality-hardening
+      - phase2/personal-single-user
     paths:
       - 'app-v2/**'
       - '.github/workflows/foundation.yml'
@@ -37,6 +38,8 @@ jobs:
         run: npm install --global npm@11.21.2
       - name: Install dependencies
         run: npm install
+      - name: Apply compatible dependency security updates
+        run: npm audit fix
       - name: Dependency security audit summary
         run: |
           npm audit --json > /tmp/tatbiqi-npm-audit.json || true
