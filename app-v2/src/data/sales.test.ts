@@ -2,7 +2,7 @@ import { describe, expect, it, vi } from 'vitest';
 import type { SqliteExecutor } from './sqlite-database';
 import { SalesRepository } from './sales';
 
-function fakeDb(stock: number[] = [10], failMovement = false, creditLimit = 0, existingDebt = 0, failCashSession = false, activeCashSession = false) {
+function fakeDb(stock: number[] = [10], failMovement = false, creditLimit = 0, existingDebt = 0, failCashSession = false, activeCashSession = false, openVehicleDay = true) {
   const balances = stock.map((quantity,index)=>({id:'b'+index,batch_id:'batch'+index,quantity,expiry_date:index===0?'2027-01-01':'2027-06-01',unit_cost_minor:index===0?100:300}));
   const calls: Array<{sql:string;values?:unknown[]}> = [];
   const queryCalls: Array<{sql:string;values?:unknown[]}> = [];
@@ -13,6 +13,7 @@ function fakeDb(stock: number[] = [10], failMovement = false, creditLimit = 0, e
       if (sql.includes('FROM products')) return {values:[{id:'p1',name:'ماء',base_unit:'piece',purchase_cost_minor:200,sale_price_minor:350}]};
       if (sql.includes('SELECT credit_limit_minor FROM customers')) return {values:[{credit_limit_minor:creditLimit}]};
       if (sql.includes('AS due_minor')) return {values:[{due_minor:existingDebt}]};
+      if (sql.includes('FROM vehicle_day_sessions')) return {values:openVehicleDay?[{id:'day-1'}]:[]};
       if (sql.includes('FROM cash_sessions')) return {values:activeCashSession?[{id:'cash-1'}]:[]};
       if (sql.includes('FROM stock_balances')) return {values:balances.filter(x=>x.quantity>0).map(x=>({...x}))};
       return {values:[]};
@@ -62,10 +63,21 @@ describe('SalesRepository',()=>{
       .createWithVehicleCashSession({...base,vehicleId:'vehicle-1',collectedMinor:500});
     expect(result.dueMinor).toBe(550);
     expect(calls.some(call=>call.sql.includes('INSERT INTO cash_sessions'))).toBe(true);
+    expect(db.query).toHaveBeenCalledWith(expect.stringContaining('FROM vehicle_day_sessions'),['vehicle-1','u1','2026-11-20']);
     expect(db.query).toHaveBeenCalledWith(expect.stringContaining("date(opened_at,'localtime')=?"),['u1','vehicle-1','2026-11-20']);
     expect(db.beginTransaction).toHaveBeenCalledOnce();
     expect(db.commitTransaction).toHaveBeenCalledOnce();
     expect(db.rollbackTransaction).not.toHaveBeenCalled();
+  });
+
+  it('refuses vehicle sales after the daily vehicle session has been closed',async()=>{
+    const {db,calls}=fakeDb([10],false,0,0,false,false,false);
+    await expect(new SalesRepository(db,()=> '2026-11-20T12:00:00.000Z',()=> 'generated-id')
+      .createWithVehicleCashSession({...base,vehicleId:'vehicle-1',collectedMinor:500}))
+      .rejects.toThrow('خاصك تفتح جلسة السيارة');
+    expect(calls.some(call=>call.sql.includes('INSERT INTO invoices'))).toBe(false);
+    expect(db.rollbackTransaction).toHaveBeenCalledOnce();
+    expect(db.commitTransaction).not.toHaveBeenCalled();
   });
 
   it('updates the existing open vehicle cash session instead of creating another',async()=>{
