@@ -11,9 +11,9 @@ type Props={
 };
 export function ProductCardPicker({products,value,onChange,quantity=1,onQuantityChange,onImagesClick,stockByProduct}:Props){
  const [columns,setColumns]=useState<1|2|3>(2);
- const changeQuantity=(delta:number)=>{
+ const changeQuantity=(delta:number,max=Number.POSITIVE_INFINITY)=>{
   if(!onQuantityChange)return;
-  const next=Math.max(0.01,Math.round((quantity+delta)*100)/100);
+  const next=Math.min(max,Math.max(0.01,Math.round((quantity+delta)*100)/100));
   onQuantityChange(next);
  };
  return <div className="field-product-picker">
@@ -29,9 +29,9 @@ export function ProductCardPicker({products,value,onChange,quantity=1,onQuantity
      <span className="field-product-details"><strong>{product.name}</strong><small>{(product.sale_price_minor/100).toFixed(2)} DH · {availableStock>0?'متوفر':'غير متوفر'}</small></span>
     </button>
     {value===product.id&&onQuantityChange&&availableStock>0&&<div className="field-product-quantity" aria-label={'كمية '+product.name}>
-     <button type="button" aria-label="إنقاص الكمية" disabled={quantity<=0.01} onClick={()=>changeQuantity(-1)}>−</button>
+     <button type="button" aria-label="إنقاص الكمية" disabled={quantity<=0.01} onClick={()=>changeQuantity(-1,stockByProduct===undefined?Number.POSITIVE_INFINITY:availableStock)}>−</button>
      <output aria-live="polite">{quantity}</output>
-     <button type="button" aria-label="زيادة الكمية" onClick={()=>changeQuantity(1)}>+</button>
+     <button type="button" aria-label="زيادة الكمية" disabled={stockByProduct!==undefined&&quantity>=availableStock} onClick={()=>changeQuantity(1,stockByProduct===undefined?Number.POSITIVE_INFINITY:availableStock)}>+</button>
     </div>}
    </article>;})}
   </div>
