@@ -318,3 +318,9 @@ input:focus,select:focus{border-color:#4f9682;box-shadow:0 0 0 3px #4f96821c}
 @media(max-width:520px){.settings-info-grid{grid-template-columns:1fr}}
 
 .field-product-toolbar{display:flex;align-items:center;justify-content:space-between;gap:10px;margin:8px 0}.field-product-toolbar>strong{font-size:12px;color:#405e6c}.field-product-columns{display:flex;gap:5px}.field-product-columns button{min-width:30px;padding:5px 9px;border:1px solid #dce7e9;border-radius:8px;background:#fff;color:#315f66;font-weight:700}.field-product-columns button.active{background:#176b68;color:#fff;border-color:#176b68}.field-product-image{aspect-ratio:1/1!important}.field-product-details{min-height:58px}
+
+/* Final owner-mode cleanup: keep old team records hidden and navigation above content. */
+.section-view > section[hidden]{display:none!important}
+.owner-legacy-orders{display:none!important}
+.main-section-nav{position:sticky!important;top:8px!important;bottom:auto!important;inset-inline:auto!important;margin:12px 0 18px!important;border:1px solid #dce7e9!important;border-radius:16px!important;box-shadow:0 5px 22px rgba(23,62,85,.08)!important}
+.app-shell{padding-bottom:24px!important}
