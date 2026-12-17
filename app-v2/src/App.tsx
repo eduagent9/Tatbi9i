@@ -85,6 +85,8 @@ export default function App() {
   const [customerPhone, setCustomerPhone] = useState('');
   const [customerCity, setCustomerCity] = useState('');
   const [saleCustomerId, setSaleCustomerId] = useState('');
+  const [saleStockLocations,setSaleStockLocations]=useState<Array<{id:string;label:string;location_type:'depot'|'vehicle';vehicle_id:string|null}>>([]);
+  const [saleLocationId,setSaleLocationId]=useState('loc-depot-main');
   const [saleLines, setSaleLines] = useState<Array<{productId:string;quantity:string}>>([{productId:'',quantity:'1'}]);
   const [saleDiscount, setSaleDiscount] = useState('0');
   const [saleCollected, setSaleCollected] = useState('');
@@ -130,6 +132,10 @@ export default function App() {
       await refreshDistributionOrders(db);
       await refreshCashSessions(db);
       setTeamVehicles((vehiclesResult.values??[]) as unknown as TeamVehicle[]);
+      const stockLocationRows=await db.query("SELECT sl.id,sl.label,sl.location_type,sl.vehicle_id FROM stock_locations sl WHERE sl.is_active=1 ORDER BY CASE sl.location_type WHEN 'depot' THEN 0 ELSE 1 END,sl.label");
+      const loadedStockLocations=(stockLocationRows.values??[]) as unknown as Array<{id:string;label:string;location_type:'depot'|'vehicle';vehicle_id:string|null}>;
+      setSaleStockLocations(loadedStockLocations);
+      setSaleLocationId(current=>loadedStockLocations.some(x=>x.id===current)?current:(loadedStockLocations.find(x=>x.location_type==='depot')?.id??''));
       await refresh(repo);
       setCustomers(await new CustomerRepository(db).list());
       setOutstandingInvoices(await new PaymentRepository(db).listOutstanding());
@@ -700,11 +706,14 @@ export default function App() {
       const db = await openAppDatabase();
       const discountMinor = madToMinorUnits(Number(saleDiscount || 0));
       const collectedMinor = madToMinorUnits(Number(saleCollected || 0));
+      const selectedLocation=saleStockLocations.find(location=>location.id===saleLocationId);
+      if(!selectedLocation)throw new Error('اختار مصدر مخزون نشيط قبل تسجيل البيع.');
       const result = await new SalesRepository(db).create({
         id: crypto.randomUUID(), invoiceNumber: 'T-' + Date.now(),
-        customerId: saleCustomerId, sellerUserId: currentUser?.id??'local-owner', locationId: 'loc-depot-main',
+        customerId: saleCustomerId, sellerUserId: currentUser?.id??'local-owner', locationId: selectedLocation.id,
+        vehicleId:selectedLocation.location_type==='vehicle'?selectedLocation.vehicle_id:null,
         lines: saleLines.map(line=>({productId:line.productId,quantity:Number(line.quantity)})),
-        discountMinor, collectedMinor, paymentMethod: 'cash',
+        discountMinor, collectedMinor, paymentMethod: 'cash',note:selectedLocation.location_type==='vehicle'?'بيع مباشر من السيارة':'بيع مباشر من المستودع',
       });
       const repo = repository ?? new ProductRepository(db);
       await refresh(repo);
@@ -792,6 +801,7 @@ export default function App() {
 
         <section id="role-depot-sales" className="panel sales-panel"><div className="panel-heading"><div><h3>بيع من المستودع</h3><p>بيع مباشر من مخزون الديبو مع أداء جزئي أو آجل</p></div></div>
           <form onSubmit={submitSale}>
+            <label>مصدر المخزون<select required value={saleLocationId} onChange={e=>setSaleLocationId(e.target.value)}><option value="">اختار المستودع أو السيارة</option>{saleStockLocations.map(location=><option key={location.id} value={location.id}>{location.location_type==='depot'?'المستودع · ':'السيارة · '}{location.label}</option>)}</select></label>
             <label>الزبون<select required value={saleCustomerId} onChange={e=>setSaleCustomerId(e.target.value)}><option value="">اختار الزبون</option>{customers.map(customer=><option key={customer.id} value={customer.id}>{customer.name}</option>)}</select></label>
             {saleLines.map((line,index)=><div className="sale-line" key={index}><ProductCardPicker products={products} value={line.productId} onChange={value=>setSaleLines(current=>current.map((item,i)=>i===index?{...item,productId:value}:item))}/><button type="button" className="secondary-button" onClick={()=>scanProductBarcode('sale',index)}>مسح باركود المنتج</button><label>الكمية<input type="number" min="0.01" step="0.01" required value={line.quantity} onChange={e=>setSaleLines(current=>current.map((item,i)=>i===index?{...item,quantity:e.target.value}:item))}/></label><button type="button" className="remove-line" disabled={saleLines.length===1} onClick={()=>setSaleLines(current=>current.filter((_,i)=>i!==index))}>حذف السطر</button></div>)}
             <button type="button" className="secondary-button" onClick={()=>setSaleLines(current=>[...current,{productId:'',quantity:'1'}])}>+ إضافة منتج</button>
@@ -1028,7 +1038,7 @@ export default function App() {
             <label>المبلغ المؤدى دابا (DH)<input type="number" min="0" step="0.01" value={saleCollected} onChange={e => setSaleCollected(e.target.value)} placeholder="0.00 إذا البيع بالدين" /></label>
             <button className="primary-button" disabled={saving || products.length === 0 || customers.length === 0 || saleLines.length===0}>{saving ? 'كتتسجل الفاتورة...' : 'تأكيد البيع وخصم المخزون'}</button>
           </form>
-          <p className="hint">الفاتورة كتجمع عدة منتجات، وكتتسجل تفاصيل الثمن والتكلفة وكتنقص الكميات من المستودع. البيع كيرفض إلا ما كانش المخزون كافي.</p>
+          <p className="hint">اختار المستودع أو السيارة كمصدر للبيع. الفاتورة كتسجل تفاصيل الثمن والتكلفة وكتنقص غير من الموقع المختار؛ البيع بالدين أو الأداء الجزئي متاح.</p>
         </section>
         <section data-section="management" className="panel team-panel">
           <div className="panel-heading"><div><h3>تسليم نقدية المبيعات للديبو</h3><p>تتبع المبالغ اللي جمعها السائق وإصدار وصل عند تسليمها للمالك أو مسؤول الديبو</p></div><span className="step-mark">النقدية</span></div>
