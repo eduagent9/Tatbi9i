@@ -30,6 +30,37 @@ export class SalesRepository {
     private readonly makeId: () => string = () => crypto.randomUUID(),
   ) {}
 
+  /** Creates a vehicle sale and records its collected cash in the same transaction. */
+  async createWithVehicleCashSession(input: CreateSaleInput): Promise<CreatedSale> {
+    const vehicleId=text(input.vehicleId??'','سيارة البيع');
+    const sellerUserId=text(input.sellerUserId,'البائع');
+    const collectedMinor=money(input.collectedMinor??0,'المبلغ المؤدى');
+    const timestamp=this.now();
+    await this.db.beginTransaction();
+    try {
+      const result=await this.create({...input,vehicleId},'external');
+      if(collectedMinor>0) {
+        const active=await this.db.query(
+          "SELECT id FROM cash_sessions WHERE user_id=? AND vehicle_id=? AND status='open' ORDER BY opened_at DESC LIMIT 1",
+          [sellerUserId,vehicleId],
+        );
+        if(active.values?.[0]) {
+          await this.db.run('UPDATE cash_sessions SET expected_cash_minor=expected_cash_minor+? WHERE id=?',[collectedMinor,String(active.values[0].id)]);
+        } else {
+          await this.db.run(
+            "INSERT INTO cash_sessions (id,user_id,vehicle_id,opened_at,opening_cash_minor,expected_cash_minor,status) VALUES (?,?,?,?,0,?,'open')",
+            [this.makeId(),sellerUserId,vehicleId,timestamp,collectedMinor],
+          );
+        }
+      }
+      await this.db.commitTransaction();
+      return result;
+    } catch(error) {
+      await this.db.rollbackTransaction().catch(()=>undefined);
+      throw error;
+    }
+  }
+
   async create(input: CreateSaleInput, transactionMode: 'managed' | 'external' = 'managed'): Promise<CreatedSale> {
     const invoiceId = text(input.id, 'معرّف الفاتورة');
     const invoiceNumber = text(input.invoiceNumber, 'رقم الفاتورة');
