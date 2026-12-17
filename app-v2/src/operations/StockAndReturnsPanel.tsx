@@ -162,7 +162,7 @@ export function StockAndReturnsPanel({onStockChanged}:{onStockChanged?:()=>void}
    <div className="two-cols"><label>نوع الموقع<select value={newLocationKind} onChange={e=>setNewLocationKind(e.target.value as StockLocationKind)}><option value="depot">مستودع / فرع</option><option value="vehicle">سيارة توزيع</option></select></label>
    <label>اسم الموقع<input required value={newLocationLabel} onChange={e=>setNewLocationLabel(e.target.value)} placeholder="مثلاً: مستودع الفرع 2"/></label></div>
    {newLocationKind==='vehicle'&&<div className="two-cols"><label>رمز السيارة<input required value={newVehicleCode} onChange={e=>setNewVehicleCode(e.target.value)} placeholder="VAN-01"/></label>
-    <label>نوع السيارة<select value={newVehicleType} onChange={e=>setNewVehicleType(e.target.value as 'van_sales'|'delivery')}><option value="van_sales">سيارة بيع وتوزيع</option><option value="delivery">سيارة توصيل</option></select></label></div>}
+    <label>نوع السيارة<select value={newVehicleType} onChange={e=>setNewVehicleType(e.target.value as 'van_sales'|'delivery')}><option value="van_sales">سيارتي للبيع المباشر</option></select></label></div>}
    <button className="primary-button" disabled={busy||!newLocationLabel.trim()||(newLocationKind==='vehicle'&&!newVehicleCode.trim())}>{busy?'كيتم إنشاء الموقع...':'إضافة الموقع'}</button>
   </form>
   <div className="section-divider"></div>
