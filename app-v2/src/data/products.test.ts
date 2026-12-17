@@ -66,7 +66,7 @@ describe('ProductRepository', () => {
     const db = fakeDb();
     const rows = await new ProductRepository(db).list();
     expect(rows[0]).toMatchObject({ id: 'p1', total_stock: 12, barcode: '6110001', image_local_uris: [] });
-    expect(db.query).toHaveBeenCalledOnce();
+    expect(db.query).toHaveBeenCalledTimes(2);
   });
   it('updates catalog details and replaces the barcode without touching stock history',async()=>{
     const db=fakeDb(),repo=new ProductRepository(db,()=> '2026-11-21T12:00:00.000Z');
