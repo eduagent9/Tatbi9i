@@ -14,7 +14,7 @@ type TransferBalance={balance_id:string;product_id:string;product_name:string;va
 const owner='local-owner',depot='loc-depot-main';
 const uid=()=>crypto.randomUUID();
 
-export function StockAndReturnsPanel(){
+export function StockAndReturnsPanel({onStockChanged}:{onStockChanged?:()=>void}){
  const [db,setDb]=useState<SqliteExecutor|null>(null);
  const [counts,setCounts]=useState<CountRow[]>([]);
  const [invoices,setInvoices]=useState<InvoiceOption[]>([]);
@@ -120,7 +120,7 @@ export function StockAndReturnsPanel(){
     referenceType:'stock_transfer',referenceId:uid(),note:'تحويل مخزون بين المواقع'});
    await Promise.all([loadCounts(db),loadTransferOptions(db)]);
    setTransferQuantity('');setTransferBalanceId('');setTransferDestination('');
-   setMessage('تم تحويل '+quantity+' من '+source.product_name+' من '+source.location_label+' بنجاح.');
+   onStockChanged?.();setMessage('تم تحويل '+quantity+' من '+source.product_name+' من '+source.location_label+' بنجاح.');
   }catch(e){setError(e instanceof Error?e.message:'تعذر تحويل المخزون.');}finally{setBusy(false);}
  }
  async function submitCount(event:FormEvent<HTMLFormElement>){
@@ -132,7 +132,7 @@ export function StockAndReturnsPanel(){
   try{
    const result=await new StockCountRepository(db).complete({id:uid(),countNumber:'JRD-'+Date.now(),locationId:depot,countedBy:owner,note:countNote,
     lines:lines.map(x=>({id:uid(),productId:x.product_id,variantId:x.variant_id,batchId:x.batch_id,countedQuantity:Number(x.counted)}))});
-   await loadCounts(db);setCountNote('');setMessage('تسجل الجرد '+result.countNumber+'؛ تمت تسوية '+result.changedLineCount+' سطر.');
+   await loadCounts(db);onStockChanged?.();setCountNote('');setMessage('تسجل الجرد '+result.countNumber+'؛ تمت تسوية '+result.changedLineCount+' سطر.');
   }catch(e){setError(e instanceof Error?e.message:'تعذر إتمام الجرد.');}finally{setBusy(false);}
  }
  async function submitReturn(event:FormEvent<HTMLFormElement>){
@@ -148,7 +148,7 @@ export function StockAndReturnsPanel(){
     destinationLocationId:depot,reason:returnReason,refundMethod:'cash',
     lines:lines.map(x=>({id:uid(),invoiceLineId:x.id,quantity:Number(returnQty[x.id]),condition:returnCondition[x.id]??'sellable',
      batchId:returnBatch[x.id]==='__none__'?null:returnBatch[x.id]}))});
-   await loadCounts(db);await loadInvoices(db);setInvoiceId('');setReturnQty({});setReturnCondition({});setReturnBatch({});setReturnBatchOptions({});setReturnReason('');
+   await loadCounts(db);await loadInvoices(db);onStockChanged?.();setInvoiceId('');setReturnQty({});setReturnCondition({});setReturnBatch({});setReturnBatchOptions({});setReturnReason('');
    setMessage('تسجل المرتجع '+result.returnNumber+' بقيمة '+(result.returnedValueMinor/100).toFixed(2)+' DH. المبلغ المسترجع نقداً: '+(result.refundMinor/100).toFixed(2)+' DH.');
   }catch(e){setError(e instanceof Error?e.message:'تعذر تسجيل المرتجع.');}finally{setBusy(false);}
  }
