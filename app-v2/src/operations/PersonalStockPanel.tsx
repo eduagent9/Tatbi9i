@@ -5,9 +5,9 @@ import {StockLocationRepository} from '../data/stock-locations';
 
 type Location={id:string;label:string;location_type:'depot'|'vehicle';vehicle_id:string|null};
 type Balance={product_id:string;product_name:string;location_id:string;location_label:string;variant_id:string|null;batch_id:string|null;batch_code:string|null;quantity:number};
-type Props={ownerId:string;onLocationCreated?:(locationId:string)=>void};
+type Props={ownerId:string;onLocationCreated?:(locationId:string)=>void;onStockChanged?:()=>void};
 
-export function PersonalStockPanel({ownerId,onLocationCreated}:Props){
+export function PersonalStockPanel({ownerId,onLocationCreated,onStockChanged}:Props){
  const [locations,setLocations]=useState<Location[]>([]);
  const [balances,setBalances]=useState<Balance[]>([]);
  const [sourceId,setSourceId]=useState('');
@@ -60,7 +60,7 @@ export function PersonalStockPanel({ownerId,onLocationCreated}:Props){
    if(!sourceId||!targetId||sourceId===targetId)throw new Error('اختار المستودع والسيارة بشكل صحيح.');
    const db=await openAppDatabase();
    await new StockRepository(db).record({id:crypto.randomUUID(),productId:selected.product_id,variantId:selected.variant_id,batchId:selected.batch_id,fromLocationId:sourceId,toLocationId:targetId,quantity:amount,movementType:'load_vehicle',referenceType:'personal_vehicle_load',performedBy:ownerId,responsibleUserId:ownerId,note:'تحميل من المستودع إلى السيارة'});
-   setQuantity('1');setBalanceKey('');await load();setNotice('تحولت الكمية للسيارة بلا ما تتسجل كعملية بيع.');
+   setQuantity('1');setBalanceKey('');await load();onStockChanged?.();setNotice('تحولت الكمية للسيارة بلا ما تتسجل كعملية بيع.');
   }catch(e){setError(e instanceof Error?e.message:'تعذر تحميل السيارة.');}
   finally{setBusy(false);}
  }
