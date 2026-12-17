@@ -27,6 +27,7 @@ export function StockAndReturnsPanel({onStockChanged,refreshKey}:{onStockChanged
  const [countNote,setCountNote]=useState('');
  const [returnReason,setReturnReason]=useState('');
  const [locations,setLocations]=useState<LocationOption[]>([]);
+ const [refundLocationId,setRefundLocationId]=useState('loc-depot-main');
  const [transferBalances,setTransferBalances]=useState<TransferBalance[]>([]);
  const [transferBalanceId,setTransferBalanceId]=useState('');
  const [transferDestination,setTransferDestination]=useState('');
