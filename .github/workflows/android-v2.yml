@@ -1,5 +1,9 @@
 name: Build Tatbiqi Android v2 debug APK
 
+concurrency:
+  group: tatbiqi-android-v2-${{ github.ref }}
+  cancel-in-progress: true
+
 on:
   push:
     branches:
@@ -61,9 +65,20 @@ jobs:
           else
             echo "::warning::TATBIQI_DEBUG_KEYSTORE_BASE64 is not configured; this runner will use a temporary debug key, so updates may conflict with an already installed APK."
           fi
-      - name: Assemble debug APK
+      - name: Assemble debug APK (retry transient Maven failures)
         working-directory: app-v2/android
-        run: ./gradlew assembleDebug
+        run: |
+          set -e
+          for attempt in 1 2 3; do
+            if ./gradlew --no-daemon --max-workers=2 assembleDebug; then
+              exit 0
+            fi
+            if [ "$attempt" -lt 3 ]; then
+              echo "Gradle dependency resolution failed; retrying in $((attempt * 30)) seconds..."
+              sleep $((attempt * 30))
+            fi
+          done
+          exit 1
       - name: Upload debug APK
         uses: actions/upload-artifact@v4
         with:
