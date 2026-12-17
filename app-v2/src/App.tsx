@@ -98,6 +98,7 @@ export default function App() {
   const [expenseCategory, setExpenseCategory] = useState('نقل');
   const [expenseAmount, setExpenseAmount] = useState('');
   const [expenseNote, setExpenseNote] = useState('');
+  const [expenseLocationId,setExpenseLocationId]=useState('loc-depot-main');
   const [customers, setCustomers] = useState<CustomerRecord[]>([]);
   const [outstandingInvoices, setOutstandingInvoices] = useState<OutstandingInvoice[]>([]);
   const [suppliers, setSuppliers] = useState<SupplierRecord[]>([]);
@@ -185,6 +186,7 @@ export default function App() {
       setSaleStockLocations(loadedStockLocations);
       setSaleLocationId(current=>loadedStockLocations.some(x=>x.id===current)?current:(loadedStockLocations.find(x=>x.location_type==='depot')?.id??''));
       setCollectionLocationId(current=>loadedStockLocations.some(x=>x.id===current)?current:(loadedStockLocations.find(x=>x.location_type==='depot')?.id??''));
+      setExpenseLocationId(current=>loadedStockLocations.some(x=>x.id===current)?current:(loadedStockLocations.find(x=>x.location_type==='depot')?.id??''));
       await refresh(repo);
       setSaleStockRevision(value=>value+1);
       setCustomers(await new CustomerRepository(db).list());
@@ -637,6 +639,9 @@ export default function App() {
   async function submitExpense(event: FormEvent<HTMLFormElement>) {
     if(!requirePermission('manage_expenses'))return;
     event.preventDefault();
+    const expenseLocation=saleStockLocations.find(location=>location.id===expenseLocationId);
+    if(!expenseLocation){setError('اختار مصدر المصروف.');return;}
+    if(expenseLocation.location_type==='vehicle'&&!expenseLocation.vehicle_id){setError('السيارة المختارة ما مربوطةش بسيارة نشيطة.');return;}
     setError(''); setNotice(''); setSaving(true);
     try {
       const db = await openAppDatabase();
@@ -644,8 +649,10 @@ export default function App() {
         id: crypto.randomUUID(), expenseNumber: 'EXP-' + Date.now(),
         category: expenseCategory, amountMinor: madToMinorUnits(Number(expenseAmount)),
         paymentMethod: 'cash', paidBy: currentUser?.id??'local-owner', note: expenseNote,
+        vehicleId:expenseLocation.location_type==='vehicle'?expenseLocation.vehicle_id:null,
       });
       setFinancialSummary(await new ReportsRepository(db).getFinancialSummary());
+      setSaleStockRevision(value=>value+1);
       setExpenseAmount(''); setExpenseNote('');
       setNotice('تسجل المصروف وتحدث صافي الربح.');
     } catch (reason) { setError(reason instanceof Error ? reason.message : 'تعذر تسجيل المصروف.'); }
@@ -1057,6 +1064,7 @@ export default function App() {
         </section>
         <section data-section="management" className="panel expense-panel"><div className="panel-heading"><div><h3>مصاريف التشغيل</h3><p>سجل النقل والوقود والكراء والمصاريف الأخرى</p></div><span className="step-mark">10</span></div>
           <form onSubmit={submitExpense}>
+            <label>مصدر المصروف<select required value={expenseLocationId} onChange={e=>setExpenseLocationId(e.target.value)}><option value="">اختار المستودع أو السيارة</option>{saleStockLocations.map(location=><option key={location.id} value={location.id}>{location.location_type==='depot'?'المستودع · ':'السيارة · '}{location.label}</option>)}</select></label>
             <label>تصنيف المصروف<select value={expenseCategory} onChange={e => setExpenseCategory(e.target.value)}><option>نقل</option><option>وقود</option><option>كراء</option><option>أجور</option><option>صيانة</option><option>اتصالات</option><option>مصاريف أخرى</option></select></label>
             <label>المبلغ (DH)<input type="number" min="0.01" step="0.01" required value={expenseAmount} onChange={e => setExpenseAmount(e.target.value)} placeholder="0.00" /></label>
             <label>ملاحظة<input value={expenseNote} onChange={e => setExpenseNote(e.target.value)} placeholder="اختياري" /></label>
