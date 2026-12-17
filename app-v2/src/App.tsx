@@ -17,6 +17,7 @@ import { ReportsRepository, type FinancialSummary } from './data/reports';
 import { StockAndReturnsPanel } from './operations/StockAndReturnsPanel';
 import { DataBackupPanel } from './operations/DataBackupPanel';
 import { DistributionOperationsPanel } from './operations/DistributionOperationsPanel';
+import { PersonalStockPanel } from './operations/PersonalStockPanel';
 import { InvoiceArchivePanel } from './operations/InvoiceArchivePanel';
 import { ProductCardPicker } from './operations/ProductCardPicker';
 import { BarcodeScanner, BarcodeFormat } from '@capacitor-mlkit/barcode-scanning';
@@ -1065,6 +1066,7 @@ export default function App() {
           </div>
         </section>
         <InvoiceArchivePanel onSelect={invoice=>setLastInvoice(invoice)}/>
+        <PersonalStockPanel ownerId={currentUser.id}/>
         <DistributionOperationsPanel user={currentUser} users={teamUsers} vehicles={teamVehicles} customers={customers} products={products}/>
       </div>}
       {currentUser&&(currentUser.role==='depot_manager'||currentUser.role==='delivery_driver'||currentUser.role==='van_sales')&&<div className="content-grid">{currentUser.role==='depot_manager'&&<InvoiceArchivePanel onSelect={invoice=>setLastInvoice(invoice)}/>}<DistributionOperationsPanel user={currentUser} users={teamUsers} vehicles={teamVehicles} customers={customers} products={products}/></div>}
