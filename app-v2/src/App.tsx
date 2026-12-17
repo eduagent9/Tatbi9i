@@ -1038,7 +1038,7 @@ export default function App() {
           <form onSubmit={submitSale}>
             <label>الزبون<select required value={saleCustomerId} onChange={e => setSaleCustomerId(e.target.value)}><option value="">اختار الزبون</option>{customers.map(customer => <option key={customer.id} value={customer.id}>{customer.name}</option>)}</select></label>
             {saleLines.map((line,index)=><div className="sale-line" key={index}>
-              <ProductCardPicker products={products} value={line.productId} onChange={value=>setSaleLines(current=>current.map((item,i)=>i===index?{...item,productId:value}:item))}/>
+              <ProductCardPicker products={products} value={line.productId} quantity={Number(line.quantity)||1} onQuantityChange={quantity=>setSaleLines(current=>current.map((item,i)=>i===index?{...item,quantity:String(quantity)}:item))} onChange={value=>setSaleLines(current=>current.map((item,i)=>i===index?{...item,productId:value}:item))}/>
               <label>الكمية<input type="number" min="0.01" step="0.01" required value={line.quantity} onChange={e=>setSaleLines(current=>current.map((item,i)=>i===index?{...item,quantity:e.target.value}:item))} /></label>
               <button type="button" className="remove-line" disabled={saleLines.length===1} onClick={()=>setSaleLines(current=>current.filter((_,i)=>i!==index))}>حذف السطر</button>
             </div>)}
@@ -1049,7 +1049,7 @@ export default function App() {
           </form>
           <p className="hint">اختار المستودع أو السيارة كمصدر للبيع. الفاتورة كتسجل تفاصيل الثمن والتكلفة وكتنقص غير من الموقع المختار؛ البيع بالدين أو الأداء الجزئي متاح.</p>
         </section>
-        <section data-section="management" className="panel team-panel">
+        <section data-section="management" className="panel team-panel" hidden style={{display:"none"}}>
           <div className="panel-heading"><div><h3>تسليم نقدية المبيعات للديبو</h3><p>تتبع المبالغ اللي جمعها السائق وإصدار وصل عند تسليمها للمالك أو مسؤول الديبو</p></div><span className="step-mark">النقدية</span></div>
           <form onSubmit={submitCashHandover}>
             <label>السائق / جلسة التحصيل<select required value={handoverSessionId} onChange={e=>setHandoverSessionId(e.target.value)}><option value="">اختار جلسة مفتوحة</option>{cashSessions.filter(session=>session.status==='open').map(session=><option key={session.id} value={session.id}>{session.user_name} · {session.vehicle_label||'بدون سيارة'} · باقي {formatMad(session.expected_cash_minor-session.handed_cash_minor)}</option>)}</select></label>
