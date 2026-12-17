@@ -3,7 +3,7 @@ import {openAppDatabase} from '../data/sqlite-database';
 import {StockRepository} from '../data/stock';
 import {StockLocationRepository} from '../data/stock-locations';
 
-type Location={id:string;label:string;location_type:'depot'|'vehicle';vehicle_id:string|null};
+type Location={id:string;label:string;location_type:'depot'|'vehicle';vehicle_id:string|null;vehicle_type:'van_sales'|'delivery'|null;assigned_user_id:string|null};
 type Balance={product_id:string;product_name:string;location_id:string;location_label:string;variant_id:string|null;batch_id:string|null;batch_code:string|null;quantity:number};
 type Props={ownerId:string;onLocationCreated?:(locationId:string)=>void;onStockChanged?:()=>void};
 
@@ -21,7 +21,7 @@ export function PersonalStockPanel({ownerId,onLocationCreated,onStockChanged}:Pr
  const load=useCallback(async()=>{
   const db=await openAppDatabase();
   const [l,b]=await Promise.all([
-   db.query("SELECT id,label,location_type,vehicle_id FROM stock_locations WHERE is_active=1 ORDER BY CASE location_type WHEN 'depot' THEN 0 ELSE 1 END,label"),
+   db.query("SELECT sl.id,sl.label,sl.location_type,sl.vehicle_id,v.vehicle_type,v.assigned_user_id FROM stock_locations sl LEFT JOIN vehicles v ON v.id=sl.vehicle_id WHERE sl.is_active=1 AND (sl.location_type='depot' OR sl.id=(SELECT sl2.id FROM stock_locations sl2 JOIN vehicles v2 ON v2.id=sl2.vehicle_id WHERE sl2.location_type='vehicle' AND sl2.is_active=1 AND v2.is_active=1 AND v2.vehicle_type='van_sales' AND (v2.assigned_user_id IS NULL OR v2.assigned_user_id=?) ORDER BY CASE WHEN v2.assigned_user_id=? THEN 0 ELSE 1 END,v2.created_at LIMIT 1)) ORDER BY CASE sl.location_type WHEN 'depot' THEN 0 ELSE 1 END,sl.label",[ownerId,ownerId]),
    db.query(`SELECT sb.product_id,p.name AS product_name,sb.location_id,sl.label AS location_label,sb.variant_id,sb.batch_id,pb.batch_code,sb.quantity
     FROM stock_balances sb JOIN products p ON p.id=sb.product_id JOIN stock_locations sl ON sl.id=sb.location_id
     LEFT JOIN product_batches pb ON pb.id=sb.batch_id
@@ -31,20 +31,20 @@ export function PersonalStockPanel({ownerId,onLocationCreated,onStockChanged}:Pr
   const nextBalances=(b.values??[]) as unknown as Balance[];
   setLocations(nextLocations);setBalances(nextBalances);
   const depot=nextLocations.find(x=>x.location_type==='depot');
-  const car=nextLocations.find(x=>x.location_type==='vehicle');
+  const car=nextLocations.find(x=>x.location_type==='vehicle'&&x.vehicle_type==='van_sales');
   setSourceId(current=>current||depot?.id||'');
   setTargetId(current=>current||car?.id||'');
- },[]);
+ },[ownerId]);
  useEffect(()=>{void load().catch(e=>setError(e instanceof Error?e.message:'تعذر تحميل مواقع المخزون.'));},[load]);
 
  const sourceBalances=useMemo(()=>balances.filter(x=>x.location_id===sourceId),[balances,sourceId]);
  const selected=sourceBalances.find(x=>[x.product_id,x.variant_id??'',x.batch_id??''].join('|')===balanceKey);
  async function createCar(){
   const db=await openAppDatabase();
-  const existing=await db.query("SELECT id FROM stock_locations WHERE location_type='vehicle' AND is_active=1 LIMIT 1");
-  if(existing.values?.length){await load();return;}
-  const id='loc-personal-car';
-  await new StockLocationRepository(db).create({id,label:'سيارتي',kind:'vehicle',vehicleCode:'CAR-01',vehicleType:'van_sales',createdBy:ownerId});
+  const existing=await db.query("SELECT sl.id FROM stock_locations sl JOIN vehicles v ON v.id=sl.vehicle_id WHERE sl.location_type='vehicle' AND sl.is_active=1 AND v.is_active=1 AND v.vehicle_type='van_sales' AND (v.assigned_user_id IS NULL OR v.assigned_user_id=?) ORDER BY CASE WHEN v.assigned_user_id=? THEN 0 ELSE 1 END,v.created_at LIMIT 1",[ownerId,ownerId]);
+  if(existing.values?.[0]){setTargetId(String(existing.values[0].id));await load();return;}
+  const id='loc-personal-car-'+crypto.randomUUID();
+  await new StockLocationRepository(db).create({id,label:'سيارتي',kind:'vehicle',vehicleCode:'CAR-PERSONAL-'+crypto.randomUUID().slice(0,8).toUpperCase(),vehicleType:'van_sales',createdBy:ownerId});
   setTargetId(id);
   await load();
   onLocationCreated?.(id);
@@ -69,7 +69,7 @@ export function PersonalStockPanel({ownerId,onLocationCreated,onStockChanged}:Pr
   {error&&<p className="message error" role="alert">{error}</p>}{notice&&<p className="message success" role="status">{notice}</p>}
   <div className="distribution-subpanel"><h4>مواقع التخزين</h4>
    {locations.map(location=><article className="customer-row" key={location.id}><strong>{location.label}</strong><span>{location.location_type==='depot'?'مستودع':'مخزن سيارة'}</span></article>)}
-   {!locations.some(x=>x.location_type==='vehicle')&&<button type="button" className="secondary-button" disabled={busy} onClick={()=>{setBusy(true);void createCar().catch(e=>setError(e instanceof Error?e.message:'تعذر إنشاء السيارة.')).finally(()=>setBusy(false));}}>إنشاء مخزن سيارتي</button>}
+   {!locations.some(x=>x.location_type==='vehicle'&&x.vehicle_type==='van_sales')&&<button type="button" className="secondary-button" disabled={busy} onClick={()=>{setBusy(true);void createCar().catch(e=>setError(e instanceof Error?e.message:'تعذر إنشاء السيارة.')).finally(()=>setBusy(false));}}>إنشاء مخزن سيارتي</button>}
   </div>
   <form className="distribution-subpanel" onSubmit={transfer}>
    <h4>تحميل السيارة من المستودع</h4>
