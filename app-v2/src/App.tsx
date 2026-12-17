@@ -706,7 +706,10 @@ export default function App() {
       const db = await openAppDatabase();
       const discountMinor = madToMinorUnits(Number(saleDiscount || 0));
       const collectedMinor = madToMinorUnits(Number(saleCollected || 0));
-      const selectedLocation=saleStockLocations.find(location=>location.id===saleLocationId);
+      const freshLocations=await db.query("SELECT sl.id,sl.label,sl.location_type,sl.vehicle_id FROM stock_locations sl WHERE sl.is_active=1 ORDER BY CASE sl.location_type WHEN 'depot' THEN 0 ELSE 1 END,sl.label");
+      const currentLocations=(freshLocations.values??[]) as unknown as typeof saleStockLocations;
+      setSaleStockLocations(currentLocations);
+      const selectedLocation=currentLocations.find(location=>location.id===saleLocationId);
       if(!selectedLocation)throw new Error('اختار مصدر مخزون نشيط قبل تسجيل البيع.');
       const result = await new SalesRepository(db).create({
         id: crypto.randomUUID(), invoiceNumber: 'T-' + Date.now(),
@@ -715,6 +718,12 @@ export default function App() {
         lines: saleLines.map(line=>({productId:line.productId,quantity:Number(line.quantity)})),
         discountMinor, collectedMinor, paymentMethod: 'cash',note:selectedLocation.location_type==='vehicle'?'بيع مباشر من السيارة':'بيع مباشر من المستودع',
       });
+      if(selectedLocation.location_type==='vehicle'&&selectedLocation.vehicle_id&&collectedMinor>0){
+        const now=new Date().toISOString();
+        const session=await db.query("SELECT id FROM cash_sessions WHERE user_id=? AND vehicle_id=? AND status='open' ORDER BY opened_at DESC LIMIT 1",[currentUser?.id??'local-owner',selectedLocation.vehicle_id]);
+        if(session.values?.[0])await db.run("UPDATE cash_sessions SET expected_cash_minor=expected_cash_minor+? WHERE id=?",[collectedMinor,session.values[0].id]);
+        else await db.run("INSERT INTO cash_sessions (id,user_id,vehicle_id,opened_at,opening_cash_minor,expected_cash_minor,status) VALUES (?,?,?,?,0,?,'open')",[crypto.randomUUID(),currentUser?.id??'local-owner',selectedLocation.vehicle_id,now,collectedMinor]);
+      }
       const repo = repository ?? new ProductRepository(db);
       await refresh(repo);
       setCustomers(await new CustomerRepository(db).list());
