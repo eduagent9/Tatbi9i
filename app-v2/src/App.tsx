@@ -153,7 +153,7 @@ export default function App() {
       await refreshDistributionOrders(db);
       await refreshCashSessions(db);
       setTeamVehicles((vehiclesResult.values??[]) as unknown as TeamVehicle[]);
-      const stockLocationRows=await db.query("SELECT sl.id,sl.label,sl.location_type,sl.vehicle_id FROM stock_locations sl WHERE sl.is_active=1 ORDER BY CASE sl.location_type WHEN 'depot' THEN 0 ELSE 1 END,sl.label");
+      const stockLocationRows=await db.query("SELECT sl.id,sl.label,sl.location_type,sl.vehicle_id FROM stock_locations sl LEFT JOIN vehicles v ON v.id=sl.vehicle_id WHERE sl.is_active=1 AND (sl.location_type='depot' OR sl.id=(SELECT sl2.id FROM stock_locations sl2 JOIN vehicles v2 ON v2.id=sl2.vehicle_id WHERE sl2.location_type='vehicle' AND sl2.is_active=1 AND v2.is_active=1 AND v2.vehicle_type='van_sales' AND (v2.assigned_user_id IS NULL OR v2.assigned_user_id=?) ORDER BY CASE WHEN v2.assigned_user_id=? THEN 0 ELSE 1 END,v2.created_at LIMIT 1)) ORDER BY CASE sl.location_type WHEN 'depot' THEN 0 ELSE 1 END,sl.label",[owner?.id??'local-owner',owner?.id??'local-owner']);
       const loadedStockLocations=(stockLocationRows.values??[]) as unknown as Array<{id:string;label:string;location_type:'depot'|'vehicle';vehicle_id:string|null}>;
       setSaleStockLocations(loadedStockLocations);
       setSaleLocationId(current=>loadedStockLocations.some(x=>x.id===current)?current:(loadedStockLocations.find(x=>x.location_type==='depot')?.id??''));
@@ -741,7 +741,7 @@ export default function App() {
       const db = await openAppDatabase();
       const discountMinor = madToMinorUnits(Number(saleDiscount || 0));
       const collectedMinor = madToMinorUnits(Number(saleCollected || 0));
-      const freshLocations=await db.query("SELECT sl.id,sl.label,sl.location_type,sl.vehicle_id FROM stock_locations sl WHERE sl.is_active=1 ORDER BY CASE sl.location_type WHEN 'depot' THEN 0 ELSE 1 END,sl.label");
+      const freshLocations=await db.query("SELECT sl.id,sl.label,sl.location_type,sl.vehicle_id FROM stock_locations sl LEFT JOIN vehicles v ON v.id=sl.vehicle_id WHERE sl.is_active=1 AND (sl.location_type='depot' OR sl.id=(SELECT sl2.id FROM stock_locations sl2 JOIN vehicles v2 ON v2.id=sl2.vehicle_id WHERE sl2.location_type='vehicle' AND sl2.is_active=1 AND v2.is_active=1 AND v2.vehicle_type='van_sales' AND (v2.assigned_user_id IS NULL OR v2.assigned_user_id=currentUser.id) ORDER BY CASE WHEN v2.assigned_user_id=currentUser.id THEN 0 ELSE 1 END,v2.created_at LIMIT 1)) ORDER BY CASE sl.location_type WHEN 'depot' THEN 0 ELSE 1 END,sl.label");
       const currentLocations=(freshLocations.values??[]) as unknown as typeof saleStockLocations;
       setSaleStockLocations(currentLocations);
       const selectedLocation=currentLocations.find(location=>location.id===saleLocationId);
