@@ -87,6 +87,8 @@ export default function App() {
   const [saleCustomerId, setSaleCustomerId] = useState('');
   const [saleStockLocations,setSaleStockLocations]=useState<Array<{id:string;label:string;location_type:'depot'|'vehicle';vehicle_id:string|null}>>([]);
   const [saleLocationId,setSaleLocationId]=useState('loc-depot-main');
+  const [saleLocationStock,setSaleLocationStock]=useState<Record<string,number>>({});
+  const [saleStockRevision,setSaleStockRevision]=useState(0);
   const [saleLines, setSaleLines] = useState<Array<{productId:string;quantity:string}>>([{productId:'',quantity:'1'}]);
   const [saleDiscount, setSaleDiscount] = useState('0');
   const [saleCollected, setSaleCollected] = useState('');
@@ -156,6 +158,7 @@ export default function App() {
       setSaleStockLocations(loadedStockLocations);
       setSaleLocationId(current=>loadedStockLocations.some(x=>x.id===current)?current:(loadedStockLocations.find(x=>x.location_type==='depot')?.id??''));
       await refresh(repo);
+      setSaleStockRevision(value=>value+1);
       setCustomers(await new CustomerRepository(db).list());
       setOutstandingInvoices(await new PaymentRepository(db).listOutstanding());
       setSuppliers(await new SupplierRepository(db).list());
@@ -167,6 +170,18 @@ export default function App() {
       .finally(() => { if (alive) setLoading(false); });
     return () => { alive = false; };
   }, [refresh,browserPreview]);
+
+  useEffect(()=>{
+    if(!currentUser||!saleLocationId){setSaleLocationStock({});return;}
+    let active=true;
+    void openAppDatabase().then(db=>db.query(
+      'SELECT product_id,COALESCE(SUM(quantity),0) AS quantity FROM stock_balances WHERE location_id=? AND variant_id IS NULL GROUP BY product_id',
+      [saleLocationId],
+    )).then(result=>{
+      if(active)setSaleLocationStock(Object.fromEntries((result.values??[]).map(row=>[String(row.product_id),Number(row.quantity??0)])));
+    }).catch(reason=>{if(active)setError(reason instanceof Error?reason.message:'تعذر تحميل مخزون مصدر البيع.');});
+    return()=>{active=false;};
+  },[currentUser?.id,saleLocationId,saleStockRevision]);
 
   async function scanProductBarcode(target:'product'|'sale'|'purchase'|'stock'|'order'='product',index=0){
     setError('');setNotice('');
@@ -570,7 +585,7 @@ export default function App() {
         quantity, movementType: stockDirection === 'in' ? 'purchase_receipt' : stockOutType,
         note: stockDirection === 'in' ? 'إدخال للمستودع' : 'إخراج من المستودع',
       });
-      await refresh(repository); setExpiryAlerts(await new StockRepository(db).getExpiryAlerts()); setMovementHistory(await new StockRepository(db).getRecentMovements()); setStockQuantity('1'); setNotice('تسجلات حركة المخزون بنجاح.');
+      await refresh(repository); setSaleStockRevision(value=>value+1); setExpiryAlerts(await new StockRepository(db).getExpiryAlerts()); setMovementHistory(await new StockRepository(db).getRecentMovements()); setStockQuantity('1'); setNotice('تسجلات حركة المخزون بنجاح.');
     } catch (reason) { setError(reason instanceof Error ? reason.message : 'تعذر تسجيل الحركة.'); }
     finally { setSaving(false); }
   }
@@ -641,6 +656,7 @@ export default function App() {
       });
       const repo = repository ?? new ProductRepository(db);
       await refresh(repo);
+      setSaleStockRevision(value=>value+1);
       setSuppliers(await new SupplierRepository(db).list());
       setExpiryAlerts(await new StockRepository(db).getExpiryAlerts());
       setMovementHistory(await new StockRepository(db).getRecentMovements());
@@ -730,19 +746,19 @@ export default function App() {
       setSaleStockLocations(currentLocations);
       const selectedLocation=currentLocations.find(location=>location.id===saleLocationId);
       if(!selectedLocation)throw new Error('اختار مصدر مخزون نشيط قبل تسجيل البيع.');
-      const result = await new SalesRepository(db).create({
-        id: crypto.randomUUID(), invoiceNumber: 'T-' + Date.now(),
-        customerId: saleCustomerId, sellerUserId: currentUser?.id??'local-owner', locationId: selectedLocation.id,
+      if(selectedLocation.location_type==='vehicle'&&!selectedLocation.vehicle_id)throw new Error('مخزن السيارة ما مربوطش بسيارة نشيطة.');
+      const saleInput={
+        id:crypto.randomUUID(),invoiceNumber:'T-'+Date.now(),
+        customerId:saleCustomerId,sellerUserId:currentUser?.id??'local-owner',locationId:selectedLocation.id,
         vehicleId:selectedLocation.location_type==='vehicle'?selectedLocation.vehicle_id:null,
-        lines: saleLines.map(line=>({productId:line.productId,quantity:Number(line.quantity)})),
-        discountMinor, collectedMinor, paymentMethod: 'cash',note:selectedLocation.location_type==='vehicle'?'بيع مباشر من السيارة':'بيع مباشر من المستودع',
-      });
-      if(selectedLocation.location_type==='vehicle'&&selectedLocation.vehicle_id&&collectedMinor>0){
-        const now=new Date().toISOString();
-        const session=await db.query("SELECT id FROM cash_sessions WHERE user_id=? AND vehicle_id=? AND status='open' ORDER BY opened_at DESC LIMIT 1",[currentUser?.id??'local-owner',selectedLocation.vehicle_id]);
-        if(session.values?.[0])await db.run("UPDATE cash_sessions SET expected_cash_minor=expected_cash_minor+? WHERE id=?",[collectedMinor,session.values[0].id]);
-        else await db.run("INSERT INTO cash_sessions (id,user_id,vehicle_id,opened_at,opening_cash_minor,expected_cash_minor,status) VALUES (?,?,?,?,0,?,'open')",[crypto.randomUUID(),currentUser?.id??'local-owner',selectedLocation.vehicle_id,now,collectedMinor]);
-      }
+        lines:saleLines.map(line=>({productId:line.productId,quantity:Number(line.quantity)})),
+        discountMinor,collectedMinor,paymentMethod:'cash' as const,
+        note:selectedLocation.location_type==='vehicle'?'بيع مباشر من السيارة':'بيع مباشر من المستودع',
+      };
+      const salesRepository=new SalesRepository(db);
+      const result=selectedLocation.location_type==='vehicle'
+        ?await salesRepository.createWithVehicleCashSession(saleInput)
+        :await salesRepository.create(saleInput);
       const repo = repository ?? new ProductRepository(db);
       await refresh(repo);
       setCustomers(await new CustomerRepository(db).list());
@@ -967,7 +983,7 @@ export default function App() {
           <input className="search-input" value={search} onChange={e => setSearch(e.target.value)} placeholder="قلب بالاسم أو الصنف أو الباركود..." />
           {visibleProducts.length === 0 ? <div className="empty-state"><span>📦</span><strong>ما كاين حتى منتج دابا</strong><p>بدا بإضافة أول منتج من الاستمارة.</p></div> : <div className="product-catalog-grid">{visibleProducts.map(product => <article className="product-catalog-card" key={product.id}><button type="button" className="product-catalog-image" aria-label={'عرض صور '+product.name} onClick={()=>openProductGallery(product.image_local_uris??(product.image_local_uri?[product.image_local_uri]:[]),product.name)}>{product.image_local_uri?<img src={product.image_local_uri} alt={product.name} loading="lazy"/>:<span aria-label="لا توجد صورة">📦</span>}</button><div className="product-catalog-info"><strong>{product.name}</strong><span>{product.category||'بدون صنف'} · {formatMad(product.sale_price_minor)}</span><small>المخزون: {product.total_stock} {product.barcode?` · ${product.barcode}`:''}</small><button type="button" className="secondary-button" onClick={()=>{if(!requirePermission('manage_products'))return;setEditingProductId(product.id);setForm({name:product.name,category:product.category??'مواد غذائية',subcategory:product.subcategory??'',unit:product.base_unit==='carton'?'carton':'piece',pieces:String(product.pieces_per_carton??12),cost:(product.purchase_cost_minor/100).toFixed(2),price:(product.sale_price_minor/100).toFixed(2),threshold:String(product.low_stock_threshold),barcode:product.barcode??'',imageLocalUris:product.image_local_uris??(product.image_local_uri?[product.image_local_uri]:[])});setActiveSection('inventory');}}>تعديل</button></div></article>)}</div>}
         </section>
-        <StockAndReturnsPanel />
+        <StockAndReturnsPanel onStockChanged={()=>setSaleStockRevision(value=>value+1)}/>
         <DataBackupPanel />
         <section data-section="inventory" className="panel stock-panel"><div className="panel-heading"><div><h3>حركة المخزون</h3><p>إدخال أو إخراج الكمية من المستودع الرئيسي</p></div><span className="step-mark">03</span></div>
           <form onSubmit={submitStock}>
@@ -1058,7 +1074,7 @@ export default function App() {
           <form onSubmit={submitSale}>
             <label>الزبون<select required value={saleCustomerId} onChange={e => setSaleCustomerId(e.target.value)}><option value="">اختار الزبون</option>{customers.map(customer => <option key={customer.id} value={customer.id}>{customer.name}</option>)}</select></label>
             {saleLines.map((line,index)=><div className="sale-line" key={index}>
-              <ProductCardPicker products={products} value={line.productId} onImagesClick={openProductGallery} quantity={Number(line.quantity)||1} onQuantityChange={quantity=>setSaleLines(current=>current.map((item,i)=>i===index?{...item,quantity:String(quantity)}:item))} onChange={value=>setSaleLines(current=>current.map((item,i)=>i===index?{...item,productId:value}:item))}/>
+              <ProductCardPicker products={products} stockByProduct={saleLocationStock} value={line.productId} onImagesClick={openProductGallery} quantity={Number(line.quantity)||1} onQuantityChange={quantity=>setSaleLines(current=>current.map((item,i)=>i===index?{...item,quantity:String(quantity)}:item))} onChange={value=>setSaleLines(current=>current.map((item,i)=>i===index?{...item,productId:value}:item))}/>
               <label>الكمية<input type="number" min="0.01" step="0.01" required value={line.quantity} onChange={e=>setSaleLines(current=>current.map((item,i)=>i===index?{...item,quantity:e.target.value}:item))} /></label>
               <button type="button" className="remove-line" disabled={saleLines.length===1} onClick={()=>setSaleLines(current=>current.filter((_,i)=>i!==index))}>حذف السطر</button>
             </div>)}
@@ -1105,7 +1121,7 @@ export default function App() {
           </div>
         </section>
         <InvoiceArchivePanel onSelect={invoice=>setLastInvoice(invoice)}/>
-        <PersonalStockPanel ownerId={currentUser.id} onLocationCreated={id=>{void openAppDatabase().then(async db=>{const result=await db.query("SELECT sl.id,sl.label,sl.location_type,sl.vehicle_id FROM stock_locations sl WHERE sl.is_active=1 ORDER BY CASE sl.location_type WHEN 'depot' THEN 0 ELSE 1 END,sl.label");const vehicles=await db.query("SELECT v.id,v.code,v.label,v.vehicle_type,v.assigned_user_id,u.display_name AS assigned_name FROM vehicles v LEFT JOIN users u ON u.id=v.assigned_user_id WHERE v.is_active=1 ORDER BY v.code");setSaleStockLocations((result.values??[]) as unknown as typeof saleStockLocations);setTeamVehicles((vehicles.values??[]) as unknown as TeamVehicle[]);setSaleLocationId(id);});}}/>
+        <PersonalStockPanel ownerId={currentUser.id} onStockChanged={()=>setSaleStockRevision(value=>value+1)} onLocationCreated={id=>{void openAppDatabase().then(async db=>{const result=await db.query("SELECT sl.id,sl.label,sl.location_type,sl.vehicle_id FROM stock_locations sl WHERE sl.is_active=1 ORDER BY CASE sl.location_type WHEN 'depot' THEN 0 ELSE 1 END,sl.label");const vehicles=await db.query("SELECT v.id,v.code,v.label,v.vehicle_type,v.assigned_user_id,u.display_name AS assigned_name FROM vehicles v LEFT JOIN users u ON u.id=v.assigned_user_id WHERE v.is_active=1 ORDER BY v.code");setSaleStockLocations((result.values??[]) as unknown as typeof saleStockLocations);setTeamVehicles((vehicles.values??[]) as unknown as TeamVehicle[]);setSaleLocationId(id);});}}/>
         <DistributionOperationsPanel user={currentUser} users={teamUsers} vehicles={teamVehicles} customers={customers} products={products}/>
       </div>}
       {currentUser&&(currentUser.role==='depot_manager'||currentUser.role==='delivery_driver'||currentUser.role==='van_sales')&&<div className="content-grid">{currentUser.role==='depot_manager'&&<InvoiceArchivePanel onSelect={invoice=>setLastInvoice(invoice)}/>}<DistributionOperationsPanel user={currentUser} users={teamUsers} vehicles={teamVehicles} customers={customers} products={products}/></div>}
