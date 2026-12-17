@@ -155,6 +155,7 @@ export function StockAndReturnsPanel({onStockChanged}:{onStockChanged?:()=>void}
  return <section data-section="inventory" className="panel operations-panel">
   <div className="panel-heading"><div><h3>الجرد والمرتجعات</h3><p>تسوية المخزون وإرجاع السلع من فواتير البيع</p></div><span className="step-mark">12</span></div>
   {error&&<p className="hint" role="alert">{error}</p>}{message&&<p className="hint" role="status">{message}</p>}
+  <div hidden>
   <div className="section-divider"></div>
   <h4>إضافة مستودع أو سيارة توزيع</h4>
   <p className="hint">زيد وجهة جديدة باش تقدر تحول ليها السلع. إنشاء السيارة والموقع ديال مخزونها كيتسجل بجوج داخل معاملة واحدة.</p>
@@ -165,6 +166,7 @@ export function StockAndReturnsPanel({onStockChanged}:{onStockChanged?:()=>void}
     <label>نوع السيارة<select value={newVehicleType} onChange={e=>setNewVehicleType(e.target.value as 'van_sales'|'delivery')}><option value="van_sales">سيارتي للبيع المباشر</option></select></label></div>}
    <button className="primary-button" disabled={busy||!newLocationLabel.trim()||(newLocationKind==='vehicle'&&!newVehicleCode.trim())}>{busy?'كيتم إنشاء الموقع...':'إضافة الموقع'}</button>
   </form>
+  </div>
   <div className="section-divider"></div>
   <h4>تحويل المخزون بين المواقع</h4>
   <p className="hint">اختار دفعة ورصيد المصدر والوجهة. التحويل كيتسجل كحركة واحدة داخل معاملة، وكيحافظ على رقم الدفعة والصلاحية.</p>
