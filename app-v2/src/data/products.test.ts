@@ -72,11 +72,12 @@ describe('ProductRepository', () => {
     const db=fakeDb();
     db.query=vi.fn(async(sql:string)=>sql.includes('FROM product_images')
       ? {values:[
-        {product_id:'p1',image_local_uri:'data:image/jpeg;base64,second',sort_order:1},
         {product_id:'p1',image_local_uri:'data:image/jpeg;base64,first',sort_order:0},
-      ]}
+        {product_id:'p1',image_local_uri:'data:image/jpeg;base64,second',sort_order:1},
+      ].sort((left,right)=>left.sort_order-right.sort_order)}
       : {values:[{id:'p1',name:'ماء',total_stock:12,barcode:'6110001',image_local_uri:'data:image/jpeg;base64,legacy'}]});
     const rows=await new ProductRepository(db).list();
+    expect(db.query).toHaveBeenCalledWith(expect.stringContaining('ORDER BY product_id,sort_order'));
     expect(rows[0].image_local_uris).toEqual(['data:image/jpeg;base64,first','data:image/jpeg;base64,second']);
   });
 
