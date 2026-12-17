@@ -7,7 +7,7 @@ import { parseSqliteBackupPayload, parseTatbiqiBackup, withOverwrite } from './b
 type ExportingDatabase = SqliteExecutor & { exportToJson(mode: string): Promise<unknown> };
 
 const sqlite = new SQLiteConnection(CapacitorSQLite);
-const MAX_BACKUP_BYTES = 64 * 1024 * 1024;
+const MAX_BACKUP_BYTES = 128 * 1024 * 1024;
 
 async function exportPayload(db: SqliteExecutor) {
   const result = await (db as ExportingDatabase).exportToJson('full');
@@ -39,7 +39,7 @@ export function DataBackupPanel() {
       };
       const encryptedText=await encryptBackupText(JSON.stringify(backup),backupPassword);
       const blob=new Blob([encryptedText],{type:'application/json'});
-      if(blob.size>MAX_BACKUP_BYTES)throw new Error('حجم النسخة المشفرة تجاوز 64 MB؛ خاصنا نقسمو ملفات المرفقات قبل التصدير.');
+      if(blob.size>MAX_BACKUP_BYTES)throw new Error('حجم النسخة المشفرة تجاوز 128 MB؛ قلل حجم الصور أو أنشئ نسخاً أصغر على مراحل.');
       const stamp=new Date().toISOString().replace(/[:.]/g,'-');
       const file=new File([blob],`tatbiqi-backup-${stamp}.tatbiqi`,{type:'application/json'});
       if(typeof navigator.share==='function'&&typeof navigator.canShare==='function'&&navigator.canShare({files:[file]})){
@@ -66,7 +66,7 @@ export function DataBackupPanel() {
     input.value='';
     if(!file)return;
     setMessage('');setError('');
-    if(file.size>MAX_BACKUP_BYTES){setError('حجم ملف النسخة كبير بزاف؛ الحد الأقصى هو 64 MB.');return;}
+    if(file.size>MAX_BACKUP_BYTES){setError('حجم ملف النسخة كبير بزاف؛ الحد الأقصى هو 128 MB.');return;}
 
     let importJson:string;
     try{
@@ -135,6 +135,6 @@ export function DataBackupPanel() {
     <div className="section-divider"></div>
     <label>كلمة سر النسخة المراد استرجاعها<input type="password" autoComplete="current-password" value={restorePassword} onChange={event=>setRestorePassword(event.target.value)} disabled={busy} /></label>
     <label>استرجاع نسخة احتياطية من الهاتف<input type="file" accept=".tatbiqi,.json,application/json" disabled={busy} onChange={restoreBackup}/></label>
-    <p className="hint">الاسترجاع كيعوض البيانات الحالية. قبل العملية كيتحقق التطبيق من الملف وكيحتافظ مؤقتاً بنسخة أمان من قاعدة البيانات الحالية. النسخ القديمة غير المشفرة كتحتاج تأكيداً صريحاً. ملاحظة: ملفات الصور والتوقيعات المخزنة خارج قاعدة البيانات خاصها اختبار مستقل قبل اعتماد نقل النسخة بين الأجهزة.</p>
+    <p className="hint">الاسترجاع كيعوض البيانات الحالية. قبل العملية كيتحقق التطبيق من الملف وكيحتافظ مؤقتاً بنسخة أمان من قاعدة البيانات الحالية. النسخ القديمة غير المشفرة كتحتاج تأكيداً صريحاً. صور المنتجات محفوظة داخل قاعدة البيانات وكتدخل فالنسخة الاحتياطية؛ خاصنا نتحققو من استرجاعها فعلياً على Android قبل اعتماد النسخة.</p>
   </section>;
 }

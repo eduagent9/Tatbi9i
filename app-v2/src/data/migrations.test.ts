@@ -2,15 +2,23 @@ import { describe, expect, it } from 'vitest';
 import { APP_MIGRATIONS } from './sqlite-database';
 
 describe('append-only distribution migrations', () => {
-  it('registers migrations 010-012 after the existing nine migrations', () => {
+  it('registers migrations 010-015 in append-only order', () => {
     expect(APP_MIGRATIONS.map(migration => migration.version)).toEqual(
-      [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12],
+      [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15],
     );
     expect(APP_MIGRATIONS[9].name).toBe('distribution_operations');
     expect(APP_MIGRATIONS[10].name).toBe('variant_vehicle_counts');
     expect(APP_MIGRATIONS[11].name).toBe('delivery_proof_invoice_link');
     expect(APP_MIGRATIONS[11].sql).toContain('invoice_id');
     expect(APP_MIGRATIONS[11].sql).toContain('REFERENCES invoices(id) ON DELETE RESTRICT');
+    expect(APP_MIGRATIONS[12].name).toBe('product_images');
+    expect(APP_MIGRATIONS[12].sql).toContain('UNIQUE(product_id, sort_order)');
+    expect(APP_MIGRATIONS[12].sql).toContain('CHECK (sort_order BETWEEN 0 AND 4)');
+    expect(APP_MIGRATIONS[13].name).toBe('vehicle_cash_expenses');
+    expect(APP_MIGRATIONS[13].sql).toContain('vehicle_id TEXT REFERENCES vehicles(id)');
+    expect(APP_MIGRATIONS[13].sql).toContain("date(cs.opened_at,'localtime')");
+    expect(APP_MIGRATIONS[14].name).toBe('vehicle_cash_refunds');
+    expect(APP_MIGRATIONS[14].sql).toContain('refund_vehicle_id TEXT REFERENCES vehicles(id)');
   });
 
   it('contains the data structures required for route execution and settlement', () => {

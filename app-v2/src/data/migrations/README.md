@@ -22,6 +22,8 @@ The initial schema and append-only migrations are wired into the Capacitor SQLit
 9. `009_user_pin_auth.sql`: salted PIN credentials for local user authentication.
 10. `010_distribution_operations.sql`: customer credit limits, route plans and ordered stops, delivery proof metadata, vehicle day settlement and stock counts, supplier payments and supplier returns.
 11. `011_variant_vehicle_counts.sql`: variant-aware vehicle stock count history without changing the original count table.
+12. `012_delivery_proof_invoice_link.sql`: links delivery evidence to its confirmed invoice.
+13. `013_product_images.sql`: ordered product photo gallery (up to five images), preserving the legacy primary image column.
 
 Never edit a migration that may have shipped. Add the next sequential migration instead.
 
@@ -39,3 +41,11 @@ Never delete confirmed financial or stock history. Corrections must be represent
 - No import should start until a dry-run report reconciles counts, totals, links, payments, returns, and purchase history.
 - Runtime persistence, backup/restore, and SQLCipher/plugin licensing still require validation on a real Android device.
 
+
+
+## Product photos
+
+- New products can store up to five ordered local photo URIs in `product_images`.
+- The first photo is mirrored to `products.image_local_uri` for older screens and existing backups.
+- Existing products with only `image_local_uri` remain readable and are exposed as a one-photo gallery until edited.
+- Product image updates and the legacy primary-image mirror must be written in the same transaction.

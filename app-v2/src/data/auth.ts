@@ -1,3 +1,7 @@
+export function getPersonalOwner<T extends { id: string }>(users: readonly T[]): T | null {
+  return users.find(user => user.id === 'local-owner') ?? null;
+}
+
 const PBKDF2_ITERATIONS = 210_000;
 const PIN_PATTERN = /^\d{4,8}$/;
 

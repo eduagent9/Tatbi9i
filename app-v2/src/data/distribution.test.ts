@@ -59,7 +59,7 @@ describe('DistributionRepository',()=>{
  });
  it('reconciles the opening float plus all cash collected during the business day',async()=>{
   const db=makeDb(sql=>{
-   if(sql.includes('FROM vehicle_day_sessions'))return [{id:'day1',vehicle_id:'v1',opening_odometer:100,opening_cash_minor:2000,expected_cash_minor:2000,status:'open',opened_at:'2026-11-21T08:00:00Z',business_date:'2026-11-21'}];
+   if(sql.includes('FROM vehicle_day_sessions'))return [{id:'day1',vehicle_id:'v1',opening_odometer:100,opening_cash_minor:2000,expected_cash_minor:17000,status:'open',opened_at:'2026-11-21T08:00:00Z',business_date:'2026-11-21'}];
    if(sql.includes('FROM stock_locations'))return [{id:'loc-v1'}];
    if(sql.includes('FROM stock_balances WHERE location_id'))return [];
    if(sql.includes('FROM cash_sessions'))return [{amount:15000}];
@@ -68,8 +68,8 @@ describe('DistributionRepository',()=>{
   const repo=new DistributionRepository(db,()=> '2026-11-21T18:00:00Z',()=> 'generated');
   const result=await repo.closeVehicleDay({sessionId:'day1',responsibleUserId:'driver1',closingOdometer:140,countedCashMinor:17000,counts:[]});
   expect(result).toEqual({cashDifferenceMinor:0,stockVariances:0});
-  expect(db.query).toHaveBeenCalledWith(expect.stringContaining("substr(opened_at,1,10)=?"),['v1','driver1','2026-11-21']);
   expect(db.run).toHaveBeenCalledWith(expect.stringContaining('SET expected_cash_minor=?'),expect.arrayContaining([17000]));
+  expect(db.run).toHaveBeenCalledWith(expect.stringContaining("UPDATE cash_sessions SET status='reconciled'"),['2026-11-21T18:00:00Z','v1','driver1','2026-11-21']);
   expect(db.commitTransaction).toHaveBeenCalledOnce();
  });
 
@@ -99,11 +99,28 @@ describe('DistributionRepository',()=>{
  });
 
  it('opens a van-sales vehicle day with opening float and assigned seller',async()=>{
-  const db=makeDb(sql=>sql.includes('FROM vehicles WHERE id=?')?[{id:'van1',vehicle_type:'van_sales',assigned_user_id:'seller1'}]:[]);
+  const db=makeDb(sql=>sql.includes('FROM vehicles v')?[{id:'van1',vehicle_type:'van_sales',assigned_user_id:'seller1',responsible_role:'van_sales'}]:[]);
   const repo=new DistributionRepository(db,()=> '2026-11-21T08:00:00Z',()=> 'generated');
   await repo.startVehicleDay({id:'day1',vehicleId:'van1',responsibleUserId:'seller1',businessDate:'2026-11-21',openingCashMinor:1000,expectedCashMinor:2500});
   expect(db.run).toHaveBeenCalledWith(expect.stringContaining('INSERT INTO vehicle_day_sessions'),expect.arrayContaining([1000,3500]));
   expect(db.commitTransaction).toHaveBeenCalledOnce();
+ });
+
+ it('allows the personal owner to open their unassigned van-sales vehicle day',async()=>{
+  const db=makeDb(sql=>sql.includes('FROM vehicles v')?[{id:'personal-car',vehicle_type:'van_sales',assigned_user_id:null,responsible_role:'owner'}]:[]);
+  const repo=new DistributionRepository(db,()=> '2026-11-21T08:00:00Z',()=> 'generated');
+  await repo.startVehicleDay({id:'owner-day',vehicleId:'personal-car',responsibleUserId:'local-owner',businessDate:'2026-11-21',openingCashMinor:500,expectedCashMinor:0});
+  expect(db.run).toHaveBeenCalledWith(expect.stringContaining('INSERT INTO vehicle_day_sessions'),expect.arrayContaining(['owner-day','personal-car','local-owner']));
+  expect(db.commitTransaction).toHaveBeenCalledOnce();
+ });
+
+ it('does not let the owner open a vehicle assigned to another team member',async()=>{
+  const db=makeDb(sql=>sql.includes('FROM vehicles v')?[{id:'team-car',vehicle_type:'van_sales',assigned_user_id:'seller1',responsible_role:'owner'}]:[]);
+  const repo=new DistributionRepository(db);
+  await expect(repo.startVehicleDay({id:'owner-day',vehicleId:'team-car',responsibleUserId:'local-owner',businessDate:'2026-11-21',openingCashMinor:0,expectedCashMinor:0}))
+   .rejects.toThrow('السيارة ماشي سيارة نشيطة معيّنة');
+  expect(db.rollbackTransaction).toHaveBeenCalledOnce();
+  expect(db.commitTransaction).not.toHaveBeenCalled();
  });
 
  it('assigns an attached ready order to the route vehicle when it was unassigned',async()=>{

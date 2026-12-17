@@ -255,8 +255,10 @@ export class DistributionRepository {
     if(input.openingOdometer!=null&&(!Number.isFinite(input.openingOdometer)||input.openingOdometer<0))throw new RangeError('عداد الكيلومترات غير صالح.');
     const now=this.now();await this.db.beginTransaction();
     try{
-      const vehicle=await this.db.query("SELECT id,vehicle_type,assigned_user_id FROM vehicles WHERE id=? AND is_active=1",[input.vehicleId]);
-      const v=vehicle.values?.[0];if(!v||!['delivery','van_sales'].includes(String(v.vehicle_type))||String(v.assigned_user_id)!==input.responsibleUserId)throw new Error('السيارة ماشي سيارة نشيطة معيّنة لهذا المستخدم.');
+      const vehicle=await this.db.query("SELECT v.id,v.vehicle_type,v.assigned_user_id,u.role AS responsible_role FROM vehicles v LEFT JOIN users u ON u.id=? WHERE v.id=? AND v.is_active=1",[input.responsibleUserId,input.vehicleId]);
+      const v=vehicle.values?.[0];
+      const ownerMayUseUnassigned=String(v?.responsible_role)==='owner'&&v?.assigned_user_id==null;
+      if(!v||!['delivery','van_sales'].includes(String(v.vehicle_type))||(String(v.assigned_user_id??'')!==input.responsibleUserId&&!ownerMayUseUnassigned))throw new Error('السيارة ماشي سيارة نشيطة معيّنة لهذا المستخدم.');
       await this.db.run("INSERT INTO vehicle_day_sessions (id,vehicle_id,responsible_user_id,business_date,opening_odometer,opening_cash_minor,expected_cash_minor,status,opened_at) VALUES (?,?,?,?,?,?,?,'open',?)",[input.id,input.vehicleId,input.responsibleUserId,input.businessDate,input.openingOdometer??null,openingCash,expectedCash,now]);
       await this.db.run('INSERT INTO audit_events (id,actor_user_id,action,entity_type,entity_id,after_json,occurred_at) VALUES (?,?,?,?,?,?,?)',[this.makeId(),input.responsibleUserId,'vehicle.day_opened','vehicle_day_session',input.id,JSON.stringify({businessDate:input.businessDate,openingCashMinor:openingCash,expectedCashMinor:expectedCash,openingOdometer:input.openingOdometer??null}),now]);
       await this.db.commitTransaction();
@@ -296,10 +298,11 @@ export class DistributionRepository {
           await this.db.run("INSERT INTO stock_movements (id,product_id,batch_id,from_location_id,to_location_id,quantity,movement_type,reference_type,reference_id,performed_by,responsible_user_id,occurred_at,note) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)",[this.makeId(),row.product_id,row.batch_id??null,locationId,locationId,Math.abs(variance),'stock_count','vehicle_day_session',input.sessionId,input.responsibleUserId,input.responsibleUserId,now,'مطابقة مخزون السيارة: '+variance]);
         }
       }
-      const cashRows=await this.db.query('SELECT COALESCE(SUM(expected_cash_minor),0) AS amount FROM cash_sessions WHERE vehicle_id=? AND user_id=? AND substr(opened_at,1,10)=?',[session.vehicle_id,input.responsibleUserId,session.business_date]);
-      const expectedCash=Number(session.opening_cash_minor??0)+Number(cashRows.values?.[0]?.amount??0);
+      const expectedCash=Number(session.expected_cash_minor??0);
+      if(!Number.isSafeInteger(expectedCash)||expectedCash<0)throw new Error('الرصيد النقدي المتوقع غير صالح وخصو مراجعة قبل الإغلاق.');
       const cashDifference=input.countedCashMinor-expectedCash;
       await this.db.run("UPDATE vehicle_day_sessions SET expected_cash_minor=?,closing_odometer=?,counted_cash_minor=?,status='reconciled',closed_at=?,discrepancy_note=? WHERE id=? AND status='open'",[expectedCash,input.closingOdometer??null,input.countedCashMinor,now,cashDifference===0?null:'فرق نقدي: '+cashDifference,input.sessionId]);
+      await this.db.run("UPDATE cash_sessions SET status='reconciled',closed_at=? WHERE vehicle_id=? AND user_id=? AND status='open' AND date(opened_at,'localtime')=?",[now,session.vehicle_id,input.responsibleUserId,session.business_date]);
       await this.db.run('INSERT INTO audit_events (id,actor_user_id,action,entity_type,entity_id,after_json,occurred_at) VALUES (?,?,?,?,?,?,?)',[this.makeId(),input.responsibleUserId,'vehicle.day_closed','vehicle_day_session',input.sessionId,JSON.stringify({countedCashMinor:input.countedCashMinor,cashDifferenceMinor:cashDifference,stockVariances:varianceCount}),now]);
       await this.db.commitTransaction();
       return {cashDifferenceMinor:cashDifference,stockVariances:varianceCount};

@@ -8,13 +8,13 @@ import { StockLocationRepository, type StockLocationKind } from '../data/stock-l
 type CountRow={product_id:string;product_name:string;variant_id:string|null;variant_name:string|null;batch_id:string|null;batch_code:string|null;expected:number;counted:string};
 type InvoiceOption={id:string;invoice_number:string;customer_name:string;created_at:string};
 type InvoiceLine={id:string;product_id:string;product_name:string;variant_id:string|null;quantity:number;unit_price_minor:number;remaining:number};
-type LocationOption={id:string;label:string};
+type LocationOption={id:string;label:string;location_type:'depot'|'vehicle';vehicle_id:string|null};
 type ReturnBatchOption={batchId:string|null;label:string;quantity:number};
 type TransferBalance={balance_id:string;product_id:string;product_name:string;variant_id:string|null;variant_name:string|null;batch_id:string|null;batch_code:string|null;location_id:string;location_label:string;quantity:number};
 const owner='local-owner',depot='loc-depot-main';
 const uid=()=>crypto.randomUUID();
 
-export function StockAndReturnsPanel(){
+export function StockAndReturnsPanel({onStockChanged,refreshKey}:{onStockChanged?:()=>void;refreshKey?:number}){
  const [db,setDb]=useState<SqliteExecutor|null>(null);
  const [counts,setCounts]=useState<CountRow[]>([]);
  const [invoices,setInvoices]=useState<InvoiceOption[]>([]);
@@ -27,6 +27,7 @@ export function StockAndReturnsPanel(){
  const [countNote,setCountNote]=useState('');
  const [returnReason,setReturnReason]=useState('');
  const [locations,setLocations]=useState<LocationOption[]>([]);
+ const [refundLocationId,setRefundLocationId]=useState('loc-depot-main');
  const [transferBalances,setTransferBalances]=useState<TransferBalance[]>([]);
  const [transferBalanceId,setTransferBalanceId]=useState('');
  const [transferDestination,setTransferDestination]=useState('');
@@ -54,15 +55,15 @@ export function StockAndReturnsPanel(){
  }
  async function loadTransferOptions(connection:SqliteExecutor){
   const [loc,bal]=await Promise.all([
-   connection.query('SELECT id,label FROM stock_locations WHERE is_active=1 ORDER BY location_type,label'),
+   connection.query("SELECT sl.id,sl.label,sl.location_type,sl.vehicle_id FROM stock_locations sl LEFT JOIN vehicles v ON v.id=sl.vehicle_id WHERE sl.is_active=1 AND (sl.location_type='depot' OR sl.id=(SELECT sl2.id FROM stock_locations sl2 JOIN vehicles v2 ON v2.id=sl2.vehicle_id WHERE sl2.location_type='vehicle' AND sl2.is_active=1 AND v2.is_active=1 AND v2.vehicle_type='van_sales' AND (v2.assigned_user_id IS NULL OR v2.assigned_user_id=?) ORDER BY CASE WHEN v2.assigned_user_id=? THEN 0 ELSE 1 END,v2.created_at LIMIT 1)) ORDER BY sl.location_type,sl.label",[owner,owner]),
    connection.query(`SELECT sb.id AS balance_id,sb.product_id,p.name AS product_name,sb.variant_id,v.variant_name,
     sb.batch_id,pb.batch_code,sb.location_id,sl.label AS location_label,sb.quantity
     FROM stock_balances sb JOIN products p ON p.id=sb.product_id
     JOIN stock_locations sl ON sl.id=sb.location_id
     LEFT JOIN product_variants v ON v.id=sb.variant_id LEFT JOIN product_batches pb ON pb.id=sb.batch_id
-    WHERE sb.quantity>0 AND p.is_active=1 AND sl.is_active=1 ORDER BY p.name,sl.label,pb.expiry_date`)
+    WHERE sb.quantity>0 AND p.is_active=1 AND sl.is_active=1 AND (sl.location_type='depot' OR sl.id=(SELECT sl2.id FROM stock_locations sl2 JOIN vehicles v2 ON v2.id=sl2.vehicle_id WHERE sl2.location_type='vehicle' AND sl2.is_active=1 AND v2.is_active=1 AND v2.vehicle_type='van_sales' AND (v2.assigned_user_id IS NULL OR v2.assigned_user_id=?) ORDER BY CASE WHEN v2.assigned_user_id=? THEN 0 ELSE 1 END,v2.created_at LIMIT 1)) ORDER BY p.name,sl.label,pb.expiry_date`,[owner,owner])
   ]);
-  setLocations((loc.values??[]) as unknown as LocationOption[]);
+  const nextLocations=(loc.values??[]) as unknown as LocationOption[];setLocations(nextLocations);setRefundLocationId(current=>nextLocations.some(x=>x.id===current)?current:(nextLocations.find(x=>x.location_type==='depot')?.id??nextLocations[0]?.id??''));
   setTransferBalances((bal.values??[]) as unknown as TransferBalance[]);
  }
  async function loadInvoices(connection:SqliteExecutor){
@@ -74,7 +75,7 @@ export function StockAndReturnsPanel(){
  }
  useEffect(()=>{let live=true;openAppDatabase().then(async connection=>{if(!live)return;setDb(connection);await Promise.all([loadCounts(connection),loadInvoices(connection),loadTransferOptions(connection)]);})
   .catch(e=>{if(live)setError(e instanceof Error?e.message:'تعذر تحميل بيانات الجرد والمرتجعات.');});
-  return()=>{live=false;};},[]);
+  return()=>{live=false;};},[refreshKey]);
  useEffect(()=>{if(!db||!invoiceId){setInvoiceLines([]);return;}let live=true;
   Promise.all([
    db.query(`SELECT il.id,il.product_id,il.product_name_snapshot AS product_name,il.variant_id,il.quantity,il.unit_price_minor,
@@ -120,7 +121,7 @@ export function StockAndReturnsPanel(){
     referenceType:'stock_transfer',referenceId:uid(),note:'تحويل مخزون بين المواقع'});
    await Promise.all([loadCounts(db),loadTransferOptions(db)]);
    setTransferQuantity('');setTransferBalanceId('');setTransferDestination('');
-   setMessage('تم تحويل '+quantity+' من '+source.product_name+' من '+source.location_label+' بنجاح.');
+   onStockChanged?.();setMessage('تم تحويل '+quantity+' من '+source.product_name+' من '+source.location_label+' بنجاح.');
   }catch(e){setError(e instanceof Error?e.message:'تعذر تحويل المخزون.');}finally{setBusy(false);}
  }
  async function submitCount(event:FormEvent<HTMLFormElement>){
@@ -132,7 +133,7 @@ export function StockAndReturnsPanel(){
   try{
    const result=await new StockCountRepository(db).complete({id:uid(),countNumber:'JRD-'+Date.now(),locationId:depot,countedBy:owner,note:countNote,
     lines:lines.map(x=>({id:uid(),productId:x.product_id,variantId:x.variant_id,batchId:x.batch_id,countedQuantity:Number(x.counted)}))});
-   await loadCounts(db);setCountNote('');setMessage('تسجل الجرد '+result.countNumber+'؛ تمت تسوية '+result.changedLineCount+' سطر.');
+   await loadCounts(db);onStockChanged?.();setCountNote('');setMessage('تسجل الجرد '+result.countNumber+'؛ تمت تسوية '+result.changedLineCount+' سطر.');
   }catch(e){setError(e instanceof Error?e.message:'تعذر إتمام الجرد.');}finally{setBusy(false);}
  }
  async function submitReturn(event:FormEvent<HTMLFormElement>){
@@ -142,19 +143,24 @@ export function StockAndReturnsPanel(){
   if(lines.some(x=>returnBatch[x.id]===undefined)){setError('اختار الدفعة الأصلية لكل منتج مرتجع.');return;}
   if(lines.some(x=>Number(returnQty[x.id])>x.remaining)){setError('كمية المرتجع أكبر من الكمية المتبقية في الفاتورة.');return;}
   if(!returnReason.trim()){setError('كتب سبب الإرجاع.');return;}
+  const refundLocation=locations.find(location=>location.id===refundLocationId);
+  if(!refundLocation){setError('اختار مصدر رد المبلغ.');return;}
+  if(refundLocation.location_type==='vehicle'&&!refundLocation.vehicle_id){setError('السيارة المختارة ما مربوطةش بسيارة نشيطة.');return;}
   setBusy(true);
   try{
    const result=await new ReturnsRepository(db).complete({id:uid(),returnNumber:'RET-'+Date.now(),invoiceId,processedBy:owner,
     destinationLocationId:depot,reason:returnReason,refundMethod:'cash',
+    refundVehicleId:refundLocation.location_type==='vehicle'?refundLocation.vehicle_id:null,
     lines:lines.map(x=>({id:uid(),invoiceLineId:x.id,quantity:Number(returnQty[x.id]),condition:returnCondition[x.id]??'sellable',
      batchId:returnBatch[x.id]==='__none__'?null:returnBatch[x.id]}))});
-   await loadCounts(db);await loadInvoices(db);setInvoiceId('');setReturnQty({});setReturnCondition({});setReturnBatch({});setReturnBatchOptions({});setReturnReason('');
+   await loadCounts(db);await loadInvoices(db);onStockChanged?.();setInvoiceId('');setReturnQty({});setReturnCondition({});setReturnBatch({});setReturnBatchOptions({});setReturnReason('');
    setMessage('تسجل المرتجع '+result.returnNumber+' بقيمة '+(result.returnedValueMinor/100).toFixed(2)+' DH. المبلغ المسترجع نقداً: '+(result.refundMinor/100).toFixed(2)+' DH.');
   }catch(e){setError(e instanceof Error?e.message:'تعذر تسجيل المرتجع.');}finally{setBusy(false);}
  }
  return <section data-section="inventory" className="panel operations-panel">
   <div className="panel-heading"><div><h3>الجرد والمرتجعات</h3><p>تسوية المخزون وإرجاع السلع من فواتير البيع</p></div><span className="step-mark">12</span></div>
   {error&&<p className="hint" role="alert">{error}</p>}{message&&<p className="hint" role="status">{message}</p>}
+  <div hidden>
   <div className="section-divider"></div>
   <h4>إضافة مستودع أو سيارة توزيع</h4>
   <p className="hint">زيد وجهة جديدة باش تقدر تحول ليها السلع. إنشاء السيارة والموقع ديال مخزونها كيتسجل بجوج داخل معاملة واحدة.</p>
@@ -162,9 +168,10 @@ export function StockAndReturnsPanel(){
    <div className="two-cols"><label>نوع الموقع<select value={newLocationKind} onChange={e=>setNewLocationKind(e.target.value as StockLocationKind)}><option value="depot">مستودع / فرع</option><option value="vehicle">سيارة توزيع</option></select></label>
    <label>اسم الموقع<input required value={newLocationLabel} onChange={e=>setNewLocationLabel(e.target.value)} placeholder="مثلاً: مستودع الفرع 2"/></label></div>
    {newLocationKind==='vehicle'&&<div className="two-cols"><label>رمز السيارة<input required value={newVehicleCode} onChange={e=>setNewVehicleCode(e.target.value)} placeholder="VAN-01"/></label>
-    <label>نوع السيارة<select value={newVehicleType} onChange={e=>setNewVehicleType(e.target.value as 'van_sales'|'delivery')}><option value="van_sales">سيارة بيع وتوزيع</option><option value="delivery">سيارة توصيل</option></select></label></div>}
+    <label>نوع السيارة<select value={newVehicleType} onChange={e=>setNewVehicleType(e.target.value as 'van_sales'|'delivery')}><option value="van_sales">سيارتي للبيع المباشر</option></select></label></div>}
    <button className="primary-button" disabled={busy||!newLocationLabel.trim()||(newLocationKind==='vehicle'&&!newVehicleCode.trim())}>{busy?'كيتم إنشاء الموقع...':'إضافة الموقع'}</button>
   </form>
+  </div>
   <div className="section-divider"></div>
   <h4>تحويل المخزون بين المواقع</h4>
   <p className="hint">اختار دفعة ورصيد المصدر والوجهة. التحويل كيتسجل كحركة واحدة داخل معاملة، وكيحافظ على رقم الدفعة والصلاحية.</p>
@@ -203,6 +210,7 @@ export function StockAndReturnsPanel(){
     <label>حالة السلعة<select value={returnCondition[line.id]??'sellable'} onChange={e=>setReturnCondition(current=>({...current,[line.id]:e.target.value as ReturnCondition}))}><option value="sellable">صالحة للبيع</option><option value="damaged">تالفة</option><option value="expired">منتهية الصلاحية</option><option value="shortage">ناقصة / غير مسترجعة للمخزون</option></select></label></div>
    </div>)}
    <label>سبب الإرجاع<input required value={returnReason} onChange={e=>setReturnReason(e.target.value)} placeholder="مثلاً: منتج معيب أو خطأ في الطلب"/></label>
+   <label>مصدر رد المبلغ نقداً<select required value={refundLocationId} onChange={e=>setRefundLocationId(e.target.value)}><option value="">اختار المستودع أو السيارة</option>{locations.map(location=><option key={location.id} value={location.id}>{location.location_type==='depot'?'المستودع · ':'السيارة · '}{location.label}</option>)}</select></label>
    <button className="primary-button" disabled={busy||!invoiceId||invoiceLines.length===0||!invoiceLines.some(x=>Number(returnQty[x.id]||0)>0)}>{busy?'كيتسجل المرتجع...':'تأكيد المرتجع وتحديث الفاتورة'}</button>
   </form>
  </section>;

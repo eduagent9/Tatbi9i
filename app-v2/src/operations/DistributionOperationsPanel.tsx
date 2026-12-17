@@ -1,5 +1,6 @@
 import {useCallback,useEffect,useMemo,useState} from 'react';
 import {formatMad,madToMinorUnits} from '../data/money';
+import {localBusinessDate} from '../data/dates';
 import {SignaturePad} from './SignaturePad';
 import {type AppRole} from '../data/permissions';
 import {openAppDatabase} from '../data/sqlite-database';
@@ -13,11 +14,11 @@ type RouteOrder={id:string;order_number:string;customer_id:string};
 type RouteRow={id:string;route_code:string;name:string;planned_date:string;vehicle_label:string;driver_user_id:string;driver_name:string;status:'planned'|'started'|'completed'|'cancelled';stop_count:number};
 type StopRow={id:string;route_id:string;stop_order:number;customer_id:string;customer_name:string;order_id:string|null;status:string;failure_reason:string|null};
 type VehicleStockRow={product_id:string;product_name:string;variant_id:string|null;variant_name:string|null;batch_id:string|null;batch_code:string|null;quantity:number};
-type Props={user:User;users:User[];vehicles:Vehicle[];customers:Customer[];products:Product[]};
+type Props={user:User;users:User[];vehicles:Vehicle[];customers:Customer[];products:Product[];onStockChanged?:()=>void;refreshKey?:number};
 
 const statusLabel:Record<string,string>={planned:'مخططة',started:'جارية',completed:'مكتملة',cancelled:'ملغاة',pending:'في الانتظار',arrived:'وصل',partially_delivered:'تسليم جزئي',delivered:'تم التسليم',failed:'تعذر التسليم',skipped:'تم تجاوزها'};
 
-export function DistributionOperationsPanel({user,users,vehicles,customers,products}:Props){
+export function DistributionOperationsPanel({user,users,vehicles,customers,products,onStockChanged,refreshKey}:Props){
  const [routes,setRoutes]=useState<RouteRow[]>([]);
  const [stops,setStops]=useState<StopRow[]>([]);
  const [readyOrders,setReadyOrders]=useState<RouteOrder[]>([]);
@@ -53,7 +54,7 @@ export function DistributionOperationsPanel({user,users,vehicles,customers,produ
  const [notice,setNotice]=useState('');
 
  const canManage= user.role==='owner'||user.role==='depot_manager';
- const assignedVehicle=vehicles.find(v=>(v.vehicle_type==='delivery'||v.vehicle_type==='van_sales')&&v.assigned_user_id===user.id);
+ const assignedVehicle=vehicles.find(v=>user.role==='owner'?(v.vehicle_type==='van_sales'&&(!v.assigned_user_id||v.assigned_user_id===user.id)):(v.vehicle_type==='delivery'||v.vehicle_type==='van_sales')&&v.assigned_user_id===user.id);
  const load=useCallback(async()=>{
   const db=await openAppDatabase(),repo=new DistributionRepository(db);
   const [r,s,o,a,g,c]=await Promise.all([
@@ -90,11 +91,11 @@ export function DistributionOperationsPanel({user,users,vehicles,customers,produ
    }else{setCounts([]);setVehicleSession(null);}
   }
  },[assignedVehicle?.id,user.id]);
- useEffect(()=>{load().catch(e=>setError(e instanceof Error?e.message:'تعذر تحميل بيانات التوزيع.'));},[load]);
+ useEffect(()=>{load().catch(e=>setError(e instanceof Error?e.message:'تعذر تحميل بيانات التوزيع.'));},[load,refreshKey]);
 
  async function action(fn:()=>Promise<void>,success:string){
   setError('');setNotice('');setBusy(true);
-  try{await fn();await load();setNotice(success);}
+  try{await fn();await load();onStockChanged?.();setNotice(success);}
   catch(e){setError(e instanceof Error?e.message:'تعذرت العملية.');}
   finally{setBusy(false);}
  }
@@ -130,8 +131,9 @@ export function DistributionOperationsPanel({user,users,vehicles,customers,produ
  async function startVehicleDay(){
   if(!assignedVehicle)throw new Error('ما عندكش سيارة معيّنة.');
   const db=await openAppDatabase();
-  const cash=await db.query("SELECT COALESCE(SUM(expected_cash_minor),0) AS amount FROM cash_sessions WHERE vehicle_id=? AND user_id=? AND status='open'",[assignedVehicle.id,user.id]);
-  await new DistributionRepository(db).startVehicleDay({id:crypto.randomUUID(),vehicleId:assignedVehicle.id,responsibleUserId:user.id,businessDate:new Date().toISOString().slice(0,10),openingOdometer:odometer===''?null:Number(odometer),openingCashMinor:madToMinorUnits(Number(openingCash||0)),expectedCashMinor:Number(cash.values?.[0]?.amount??0)});
+  const businessDate=localBusinessDate();
+  const cash=await db.query("SELECT COALESCE(SUM(expected_cash_minor),0) AS amount FROM cash_sessions WHERE vehicle_id=? AND user_id=? AND status='open' AND date(opened_at,'localtime')=?",[assignedVehicle.id,user.id,businessDate]);
+  await new DistributionRepository(db).startVehicleDay({id:crypto.randomUUID(),vehicleId:assignedVehicle.id,responsibleUserId:user.id,businessDate,openingOdometer:odometer===''?null:Number(odometer),openingCashMinor:madToMinorUnits(Number(openingCash||0)),expectedCashMinor:Number(cash.values?.[0]?.amount??0)});
  }
  async function closeVehicleDay(){
   if(!vehicleSession)throw new Error('ما كايناش جلسة سيارة مفتوحة.');
@@ -144,7 +146,7 @@ export function DistributionOperationsPanel({user,users,vehicles,customers,produ
  return <section data-section="distribution" className="panel distribution-operations">
   <div className="panel-heading"><div><h3>التوزيع والجولات وتسوية السيارات</h3><p>مسارات الزيارات، إثبات التسليم، حسابات الموردين والديون</p></div><span className="step-mark">التوزيع</span></div>
   {error&&<p className="message error" role="alert">{error}</p>}{notice&&<p className="message success" role="status">{notice}</p>}
-  {canManage&&<div className="distribution-subpanel">
+  {canManage&&user.role!=='owner'&&<div className="distribution-subpanel">
    <h4>تخطيط جولة توصيل</h4>
    <form onSubmit={e=>{e.preventDefault();void action(createRoute,'تسجلات الجولة وتربطات بالسائق.');}}>
     <label>اسم الجولة<input value={routeName} onChange={e=>setRouteName(e.target.value)} placeholder="مثلاً: وسط المدينة"/></label>
@@ -154,7 +156,7 @@ export function DistributionOperationsPanel({user,users,vehicles,customers,produ
     <button className="primary-button" disabled={busy||!routeVehicle||customers.length===0}>إنشاء الجولة</button>
    </form>
   </div>}
-  {(canManage||user.role==='delivery_driver')&&<div className="distribution-subpanel"><h4>الجولات النشيطة</h4><p className="hint">توثيق المحطة كيسجل نتيجة الزيارة واسم المستلم فقط؛ إصدار فاتورة وخصم مخزون التسليم كيبقى من شاشة الطلبات والتسليم.</p>
+  {user.role!=='owner'&&(canManage||user.role==='delivery_driver')&&<div className="distribution-subpanel"><h4>الجولات النشيطة</h4><p className="hint">توثيق المحطة كيسجل نتيجة الزيارة واسم المستلم فقط؛ إصدار فاتورة وخصم مخزون التسليم كيبقى من شاشة الطلبات والتسليم.</p>
    {driverRoutes.length===0?<p className="hint">ما كايناش جولات مسجلة.</p>:driverRoutes.map(route=><article className="team-row" key={route.id}>
     <div><strong>{route.route_code} · {route.name}</strong><span>{route.planned_date} · {route.vehicle_label} · {route.driver_name}</span><span>الحالة: {statusLabel[route.status]} · {route.stop_count} محطة</span>
     {user.role==='delivery_driver'&&route.status==='planned'&&<button type="button" className="primary-button" disabled={busy} onClick={()=>void action(async()=>{const db=await openAppDatabase();await new DistributionRepository(db).startRoute(route.id,user.id);},'بديتي الجولة.')}>بدء الجولة</button>}
@@ -189,7 +191,7 @@ export function DistributionOperationsPanel({user,users,vehicles,customers,produ
    {aging.filter(a=>a.total_due_minor>0).map(a=><article className="customer-row" key={a.customer_id}><div><strong>{a.customer_name}</strong><span>حالي {formatMad(a.current_minor)} · 1–30 يوم {formatMad(a.days_1_30_minor)} · 31–60 يوم {formatMad(a.days_31_60_minor)} · 61–90 يوم {formatMad(a.days_61_90_minor)} · أكثر من 90 يوم {formatMad(a.over_90_minor)}</span></div><strong>{formatMad(a.total_due_minor)}</strong></article>)}
    {aging.every(a=>a.total_due_minor===0)&&<p className="hint">ما كايناش ديون مستحقة.</p>}
   </div>}
-  {(user.role==='delivery_driver'||user.role==='van_sales')&&assignedVehicle&&<div className="distribution-subpanel"><h4>بداية ونهاية يوم السيارة</h4>
+  {(user.role==='owner'||user.role==='delivery_driver'||user.role==='van_sales')&&assignedVehicle&&<div className="distribution-subpanel"><h4>بداية ونهاية يوم السيارة</h4>
    {!vehicleSession?<form onSubmit={e=>{e.preventDefault();void action(startVehicleDay,'تفتحات جلسة يوم السيارة.');}}><label>عداد الكيلومترات عند البداية<input type="number" min="0" step="0.1" value={odometer} onChange={e=>setOdometer(e.target.value)}/></label><label>الصندوق الافتتاحي (DH)<input type="number" min="0" step="0.01" value={openingCash} onChange={e=>setOpeningCash(e.target.value)}/></label><button className="primary-button" disabled={busy}>فتح يوم السيارة</button></form>
    :<form onSubmit={e=>{e.preventDefault();void action(closeVehicleDay,'تسدات جلسة السيارة وتسجل الجرد والمطابقة.');}}><p className="hint">تاريخ الجلسة: {vehicleSession.business_date} · مخزون السيارة الحالي: {counts.length} سطر</p>{counts.map(row=><label key={row.product_id+'|'+row.variant_id+'|'+row.batch_id}>{row.product_name}{row.variant_name?' · '+row.variant_name:''}{row.batch_code?' · '+row.batch_code:''} (المتوقع {row.quantity})<input type="number" min="0" step="0.01" value={countValues[row.product_id+'|'+(row.variant_id??'')+'|'+(row.batch_id??'')]??String(row.quantity)} onChange={e=>setCountValues(x=>({...x,[row.product_id+'|'+(row.variant_id??'')+'|'+(row.batch_id??'')]:e.target.value}))}/></label>)}<label>النقد المعدود عند الإغلاق (DH)<input required type="number" min="0" step="0.01" value={closingCash} onChange={e=>setClosingCash(e.target.value)}/></label><label>عداد الكيلومترات عند الإغلاق<input type="number" min="0" step="0.1" value={closingOdometer} onChange={e=>setClosingOdometer(e.target.value)}/></label><button className="primary-button" disabled={busy}>إغلاق اليوم ومطابقة السيارة</button></form>}
   </div>}

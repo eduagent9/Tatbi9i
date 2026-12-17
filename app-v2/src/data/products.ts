@@ -12,6 +12,7 @@ export interface ProductInput {
   lowStockThreshold?: number;
   barcode?: string | null;
   imageLocalUri?: string | null;
+  imageLocalUris?: string[];
 }
 
 export interface ProductRecord {
@@ -27,12 +28,24 @@ export interface ProductRecord {
   total_stock: number;
   barcode: string | null;
   image_local_uri: string | null;
+  image_local_uris: string[];
 }
 
 function requiredText(value: string, label: string): string {
   const clean = value.trim();
   if (!clean) throw new Error(label + ' مطلوب.');
   return clean;
+}
+
+
+function normalizeImageUris(input: ProductInput): string[] {
+  const images = input.imageLocalUris === undefined
+    ? (input.imageLocalUri?.trim() ? [input.imageLocalUri.trim()] : [])
+    : input.imageLocalUris.map(uri => uri.trim()).filter(Boolean);
+  if (images.length > 5) throw new RangeError('يمكن إضافة خمس صور كحد أقصى للمنتج.');
+  if (images.some(uri => !uri.startsWith('data:image/'))) throw new Error('صيغة صورة المنتج غير صالحة.');
+  if (images.some(uri => uri.length > 4_200_000)) throw new RangeError('حجم كل صورة خاصو يكون أقل من 3 ميغابايت.');
+  return images;
 }
 
 function nonNegative(value: number, label: string): number {
@@ -56,6 +69,7 @@ export class ProductRepository {
     }
     if (unit === 'piece' && pieces !== null) throw new Error('عدد القطع في الكرتونة ما كيلزمش لوحدة القطعة.');
     const barcode = input.barcode?.trim() || null;
+    const imageUris = normalizeImageUris(input);
     const timestamp = this.now();
 
     await this.db.beginTransaction();
@@ -64,8 +78,11 @@ export class ProductRepository {
         `INSERT INTO products
         (id,name,category,subcategory,base_unit,pieces_per_carton,purchase_cost_minor,sale_price_minor,low_stock_threshold,image_local_uri,created_at,updated_at)
         VALUES (?,?,?,?,?,?,?,?,?,?,?,?)`,
-        [id,name,input.category?.trim() || null,input.subcategory?.trim() || null,unit,pieces,cost,price,threshold,input.imageLocalUri?.trim()||null,timestamp,timestamp],
+        [id,name,input.category?.trim() || null,input.subcategory?.trim() || null,unit,pieces,cost,price,threshold,imageUris[0] ?? null,timestamp,timestamp],
       );
+      for (const [sortOrder, imageLocalUri] of imageUris.entries()) {
+        await this.db.run('INSERT INTO product_images (id,product_id,image_local_uri,sort_order,created_at) VALUES (?,?,?,?,?)',[crypto.randomUUID(),id,imageLocalUri,sortOrder,timestamp]);
+      }
       if (barcode) {
         await this.db.run(
           'INSERT INTO barcodes (id,product_id,barcode,unit,units_per_scan) VALUES (?,?,?,?,?)',
@@ -87,13 +104,15 @@ export class ProductRepository {
     const threshold=nonNegative(input.lowStockThreshold??0,'حد التنبيه');
     if(unit==='carton'&&(!Number.isSafeInteger(pieces)||(pieces??0)<=0))throw new RangeError('عدد القطع في الكرتونة خاصو يكون صحيح وموجب.');
     if(unit==='piece'&&pieces!==null)throw new Error('عدد القطع في الكرتونة ما كيلزمش لوحدة القطعة.');
-    const barcode=input.barcode?.trim()||null,timestamp=this.now();
+    const barcode=input.barcode?.trim()||null,imageUris=normalizeImageUris(input),timestamp=this.now();
     await this.db.beginTransaction();
     try{
       const current=await this.db.query('SELECT id FROM products WHERE id=? AND is_active=1',[id]);
       if(!current.values?.length)throw new Error('المنتج غير موجود أو مؤرشف.');
       await this.db.run('UPDATE products SET name=?,category=?,subcategory=?,base_unit=?,pieces_per_carton=?,purchase_cost_minor=?,sale_price_minor=?,low_stock_threshold=?,image_local_uri=?,updated_at=? WHERE id=?',
-        [name,input.category?.trim()||null,input.subcategory?.trim()||null,unit,pieces,cost,price,threshold,input.imageLocalUri?.trim()||null,timestamp,id]);
+        [name,input.category?.trim()||null,input.subcategory?.trim()||null,unit,pieces,cost,price,threshold,imageUris[0]??null,timestamp,id]);
+      await this.db.run('DELETE FROM product_images WHERE product_id=?',[id]);
+      for (const [sortOrder, imageLocalUri] of imageUris.entries()) await this.db.run('INSERT INTO product_images (id,product_id,image_local_uri,sort_order,created_at) VALUES (?,?,?,?,?)',[crypto.randomUUID(),id,imageLocalUri,sortOrder,timestamp]);
       await this.db.run('DELETE FROM barcodes WHERE product_id=? AND variant_id IS NULL',[id]);
       if(barcode)await this.db.run('INSERT INTO barcodes (id,product_id,barcode,unit,units_per_scan) VALUES (?,?,?,?,?)',[id+':barcode',id,barcode,unit,unit==='carton'?pieces:1]);
       await this.db.run('INSERT INTO audit_events (id,action,entity_type,entity_id,after_json,occurred_at) VALUES (?,?,?,?,?,?)',[crypto.randomUUID(),'product.updated','product',id,JSON.stringify({name,category:input.category??null,subcategory:input.subcategory??null,unit,pieces,cost,price,threshold,barcode}),timestamp]);
@@ -126,6 +145,13 @@ export class ProductRepository {
        GROUP BY p.id
        ORDER BY p.name COLLATE NOCASE`,
     );
-    return (result.values ?? []) as unknown as ProductRecord[];
+    const rows = (result.values ?? []) as unknown as ProductRecord[];
+    const images = await this.db.query('SELECT product_id,image_local_uri FROM product_images ORDER BY product_id,sort_order');
+    const byProduct = new Map<string,string[]>();
+    for (const image of images.values ?? []) {
+      const id = String(image.product_id);
+      byProduct.set(id, [...(byProduct.get(id) ?? []), String(image.image_local_uri)]);
+    }
+    return rows.map(product => ({ ...product, image_local_uris: byProduct.get(product.id) ?? (product.image_local_uri ? [product.image_local_uri] : []) }));
   }
 }

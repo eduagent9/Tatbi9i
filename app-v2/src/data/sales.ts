@@ -1,4 +1,5 @@
 import type { SqliteExecutor } from './sqlite-database';
+import {localBusinessDate} from './dates';
 
 export type SalePaymentMethod = 'cash' | 'bank' | 'other';
 export interface SaleLineInput { productId: string; quantity: number; unitPriceMinor?: number; variantId?: string | null; }
@@ -29,6 +30,41 @@ export class SalesRepository {
     private readonly now: () => string = () => new Date().toISOString(),
     private readonly makeId: () => string = () => crypto.randomUUID(),
   ) {}
+
+  /** Creates a vehicle sale and records its collected cash in the same transaction. */
+  async createWithVehicleCashSession(input: CreateSaleInput): Promise<CreatedSale> {
+    const vehicleId=text(input.vehicleId??'','سيارة البيع');
+    const sellerUserId=text(input.sellerUserId,'البائع');
+    const collectedMinor=money(input.collectedMinor??0,'المبلغ المؤدى');
+    const timestamp=this.now();
+    await this.db.beginTransaction();
+    try {
+      const businessDate=localBusinessDate(timestamp);
+      const openDay=await this.db.query("SELECT id FROM vehicle_day_sessions WHERE vehicle_id=? AND responsible_user_id=? AND business_date=? AND status='open' LIMIT 1",[vehicleId,sellerUserId,businessDate]);
+      if(!openDay.values?.length)throw new Error('خاصك تفتح جلسة السيارة قبل تسجيل البيع منها.');
+      const result=await this.create({...input,vehicleId},'external');
+      if(collectedMinor>0) {
+        const active=await this.db.query(
+          "SELECT id FROM cash_sessions WHERE user_id=? AND vehicle_id=? AND status='open' AND date(opened_at,'localtime')=? ORDER BY opened_at DESC LIMIT 1",
+          [sellerUserId,vehicleId,businessDate],
+        );
+        if(active.values?.[0]) {
+          await this.db.run('UPDATE cash_sessions SET expected_cash_minor=expected_cash_minor+? WHERE id=?',[collectedMinor,String(active.values[0].id)]);
+        } else {
+          await this.db.run(
+            "INSERT INTO cash_sessions (id,user_id,vehicle_id,opened_at,opening_cash_minor,expected_cash_minor,status) VALUES (?,?,?,?,0,?,'open')",
+            [this.makeId(),sellerUserId,vehicleId,timestamp,collectedMinor],
+          );
+        }
+        await this.db.run("UPDATE vehicle_day_sessions SET expected_cash_minor=expected_cash_minor+? WHERE vehicle_id=? AND responsible_user_id=? AND business_date=? AND status='open'",[collectedMinor,vehicleId,sellerUserId,businessDate]);
+      }
+      await this.db.commitTransaction();
+      return result;
+    } catch(error) {
+      await this.db.rollbackTransaction().catch(()=>undefined);
+      throw error;
+    }
+  }
 
   async create(input: CreateSaleInput, transactionMode: 'managed' | 'external' = 'managed'): Promise<CreatedSale> {
     const invoiceId = text(input.id, 'معرّف الفاتورة');
@@ -94,6 +130,7 @@ export class SalesRepository {
            FROM stock_balances sb
            LEFT JOIN product_batches pb ON pb.id=sb.batch_id
            WHERE sb.product_id=? AND sb.variant_id IS ? AND sb.location_id=? AND sb.quantity>0
+             AND (sb.batch_id IS NULL OR pb.expiry_date IS NULL OR pb.expiry_date>=date('now','localtime'))
            ORDER BY CASE WHEN pb.expiry_date IS NULL THEN 1 ELSE 0 END, pb.expiry_date, sb.updated_at, sb.id`,
           [Number(line.product.purchase_cost_minor),line.product.id,line.variantId,locationId],
         );

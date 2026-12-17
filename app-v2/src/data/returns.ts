@@ -1,10 +1,11 @@
 import type { SqliteExecutor } from './sqlite-database';
+import {localBusinessDate} from './dates';
 export type ReturnCondition='sellable'|'damaged'|'expired'|'shortage';
 export type RefundMethod='cash'|'bank'|'other';
 export interface ReturnLineInput { id:string; invoiceLineId:string; quantity:number; condition:ReturnCondition; batchId?:string|null; }
 export interface CompleteReturnInput {
   id:string; returnNumber:string; invoiceId:string; processedBy:string; destinationLocationId:string;
-  reason:string; lines:ReturnLineInput[]; refundMethod?:RefundMethod; note?:string;
+  reason:string; lines:ReturnLineInput[]; refundMethod?:RefundMethod; note?:string; refundVehicleId?:string|null;
 }
 export interface CompletedReturn {
   returnId:string; returnNumber:string; returnedValueMinor:number; refundMinor:number;
@@ -101,10 +102,21 @@ export class ReturnsRepository {
       }
       if(!Number.isSafeInteger(returnedValueMinor)||returnedValueMinor>oldTotal)throw new Error('قيمة المرتجع كتفوت المتبقي من الفاتورة.');
       const newTotal=oldTotal-returnedValueMinor,refundMinor=Math.max(0,oldCollected-newTotal),newCollected=oldCollected-refundMinor;
+      const refundVehicleId=input.refundVehicleId?.trim()||null;
+      let refundVehicleDayId:string|null=null;
+      if(refundVehicleId&&method==='cash'&&refundMinor>0){
+        const businessDate=localBusinessDate(timestamp);
+        const day=await this.db.query("SELECT id,expected_cash_minor FROM vehicle_day_sessions WHERE vehicle_id=? AND responsible_user_id=? AND business_date=? AND status='open' LIMIT 1",[refundVehicleId,actor,businessDate]);
+        const row=day.values?.[0];
+        if(!row)throw new Error('خاصك تفتح جلسة السيارة قبل رد المبلغ نقداً منها.');
+        const expectedCash=Number(row.expected_cash_minor??0);
+        if(!Number.isSafeInteger(expectedCash)||expectedCash<refundMinor)throw new Error('النقد المتوقع فالسيارة ما كافيش لرد هاد المبلغ.');
+        refundVehicleDayId=String(row.id);
+      }
       await this.db.run(
-        `INSERT INTO product_returns (id,invoice_id,customer_id,processed_by,destination_location_id,status,reason,refund_minor,created_at,updated_at)
-         VALUES (?,?,?,?,?,'completed',?,?,?,?)`,
-        [id,invoiceId,inv.customer_id,actor,location,reason,refundMinor,timestamp,timestamp]);
+        `INSERT INTO product_returns (id,invoice_id,customer_id,processed_by,destination_location_id,status,reason,refund_minor,refund_vehicle_id,created_at,updated_at)
+         VALUES (?,?,?,?,?,'completed',?,?,?,?,?)`,
+        [id,invoiceId,inv.customer_id,actor,location,reason,refundMinor,refundVehicleId,timestamp,timestamp]);
       for(const item of prepared){
         const batchId=item.line.batchId?.trim()||null;
         await this.db.run(
@@ -129,6 +141,7 @@ export class ReturnsRepository {
         `INSERT INTO payments (id,invoice_id,customer_id,amount_minor,method,payment_kind,received_by,received_at,note)
          VALUES (?,?,?,?,?,'refund',?,?,?)`,
         [this.makeId(),invoiceId,inv.customer_id,refundMinor,method,actor,timestamp,'استرجاع مقابل المرتجع '+number]);
+      if(refundVehicleDayId)await this.db.run("UPDATE vehicle_day_sessions SET expected_cash_minor=expected_cash_minor-? WHERE id=? AND status='open'",[refundMinor,refundVehicleDayId]);
       const status=newTotal===0?'returned':'partially_returned';
       await this.db.run('UPDATE invoices SET total_minor=?,collected_minor=?,status=?,updated_at=? WHERE id=?',[newTotal,newCollected,status,timestamp,invoiceId]);
       await this.db.run(

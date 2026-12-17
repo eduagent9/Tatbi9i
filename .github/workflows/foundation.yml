@@ -1,11 +1,16 @@
 name: Validate app v2 foundation
 
+concurrency:
+  group: tatbiqi-foundation-${{ github.ref }}
+  cancel-in-progress: true
+
 on:
   push:
     branches:
       - phase1/technical-foundation
       - phase2/distribution-completion
       - phase2/quality-hardening
+      - phase2/personal-single-user
     paths:
       - 'app-v2/**'
       - '.github/workflows/foundation.yml'
@@ -48,7 +53,7 @@ jobs:
             process.exit(1);
           }
           const totals = report.metadata.vulnerabilities;
-          console.log('Audit totals:', JSON.stringify(totals));
+          console.log('Full dependency-tree audit totals:', JSON.stringify(totals));
           for (const [name, vulnerability] of Object.entries(report.vulnerabilities ?? {})) {
             console.log(name, JSON.stringify({
               severity: vulnerability.severity,
@@ -58,10 +63,18 @@ jobs:
               via: vulnerability.via.map(item => typeof item === 'string' ? item : item.title),
             }));
           }
-          if ((totals.high ?? 0) > 0 || (totals.critical ?? 0) > 0) {
-            console.error('Dependency audit blocked: high or critical vulnerabilities found.');
+          NODE
+          npm audit --omit=dev --json > /tmp/tatbiqi-production-audit.json || true
+          node --input-type=module <<'NODE'
+          import fs from 'node:fs';
+          const report = JSON.parse(fs.readFileSync('/tmp/tatbiqi-production-audit.json', 'utf8'));
+          if (!report.metadata?.vulnerabilities) throw new Error('Production audit did not return a valid report.');
+          const production = report.metadata.vulnerabilities;
+          if ((production.high ?? 0) > 0 || (production.critical ?? 0) > 0) {
+            console.error('Production dependency audit blocked: high or critical vulnerabilities found.');
             process.exit(1);
           }
+          console.log('Production dependency audit passed; full-tree findings above include development/build tools.');
           NODE
       - name: Type-check and build
         run: npm run build

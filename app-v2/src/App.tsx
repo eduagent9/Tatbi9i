@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useState, type FormEvent } from 'react';
 import { formatMad, formatSignedMad, madToMinorUnits } from './data/money';
-import { hashPin, isValidPin, verifyPin } from './data/auth';
+import { getPersonalOwner, hashPin, isValidPin, verifyPin } from './data/auth';
 import { canPerform, type AppPermission } from './data/permissions';
 import { getWorkspaceNavigation } from './data/workspace-navigation';
 import { canLoadDistributionOrder, canTransitionDistributionOrder } from './data/distribution-workflow';
@@ -17,6 +17,7 @@ import { ReportsRepository, type FinancialSummary } from './data/reports';
 import { StockAndReturnsPanel } from './operations/StockAndReturnsPanel';
 import { DataBackupPanel } from './operations/DataBackupPanel';
 import { DistributionOperationsPanel } from './operations/DistributionOperationsPanel';
+import { PersonalStockPanel } from './operations/PersonalStockPanel';
 import { InvoiceArchivePanel } from './operations/InvoiceArchivePanel';
 import { ProductCardPicker } from './operations/ProductCardPicker';
 import { BarcodeScanner, BarcodeFormat } from '@capacitor-mlkit/barcode-scanning';
@@ -24,7 +25,7 @@ import {translate,type AppLanguage,type TranslationKey} from './data/i18n';
 import BrowserPreview from './BrowserPreview';
 import { Capacitor } from '@capacitor/core';
 
-const emptyForm = { name: '', category: 'مواد غذائية', subcategory: '', unit: 'piece' as 'piece' | 'carton', pieces: '12', cost: '', price: '', threshold: '0', barcode: '', imageLocalUri: '' };
+const emptyForm = { name: '', category: 'مواد غذائية', subcategory: '', unit: 'piece' as 'piece' | 'carton', pieces: '12', cost: '', price: '', threshold: '0', barcode: '', imageLocalUris: [] as string[] };
 type DistributionOrderRow = { id:string; order_number:string; customer_name:string; created_by_user_id:string; created_by_name:string; assigned_vehicle_id:string|null; vehicle_label:string|null; status:'draft'|'submitted'|'accepted'|'preparing'|'ready'|'partially_delivered'|'delivered'|'cancelled'; total_minor:number; created_at:string };
 type DistributionOrderLine = { id:string; product_id:string; product_name_snapshot:string; variant_id:string|null; quantity:number; unit_price_minor:number; remaining_quantity:number };
 type CashSessionRow = { id:string; user_id:string; user_name:string; vehicle_label:string|null; expected_cash_minor:number; handed_cash_minor:number; counted_cash_minor:number|null; discrepancy_reason:string|null; status:'open'|'submitted'|'reconciled' };
@@ -32,6 +33,34 @@ type TeamUser = { id:string; display_name:string; phone:string|null; role:'owner
 type AuthUser = TeamUser & { pin_salt:string|null; pin_hash:string|null };
 type TeamVehicle = { id:string; code:string; label:string; vehicle_type:'van_sales'|'delivery'; assigned_user_id:string|null; assigned_name:string|null };
 const roleLabels:Record<TeamUser['role'],TranslationKey>={owner:'owner',depot_manager:'depot_manager',order_rep:'order_rep',van_sales:'van_sales',delivery_driver:'delivery_driver'};
+
+async function compressProductImage(file:File):Promise<string>{
+  return new Promise((resolve,reject)=>{
+    const objectUrl=URL.createObjectURL(file);
+    const image=new Image();
+    const release=()=>URL.revokeObjectURL(objectUrl);
+    image.onerror=()=>{release();reject(new Error('تعذر فتح الصورة المختارة.'));};
+    image.onload=()=>{
+      release();
+      const maxEdge=900,scale=Math.min(1,maxEdge/Math.max(image.naturalWidth,image.naturalHeight));
+      const canvas=document.createElement('canvas');
+      canvas.width=Math.max(1,Math.round(image.naturalWidth*scale));
+      canvas.height=Math.max(1,Math.round(image.naturalHeight*scale));
+      const context=canvas.getContext('2d');
+      if(!context){reject(new Error('تعذر تجهيز الصورة على هذا الجهاز.'));return;}
+      context.drawImage(image,0,0,canvas.width,canvas.height);
+      canvas.toBlob(blob=>{
+        if(!blob){reject(new Error('تعذر ضغط الصورة.'));return;}
+        if(blob.size>650*1024){reject(new Error('الصورة كبيرة حتى من بعد الضغط؛ اختار صورة أصغر.'));return;}
+        const reader=new FileReader();
+        reader.onload=()=>resolve(String(reader.result??''));
+        reader.onerror=()=>reject(new Error('تعذر قراءة الصورة المضغوطة.'));
+        reader.readAsDataURL(blob);
+      },'image/jpeg',0.74);
+    };
+    image.src=objectUrl;
+  });
+}
 
 export default function App() {
   const [repository, setRepository] = useState<ProductRepository | null>(null);
@@ -69,6 +98,7 @@ export default function App() {
   const [expenseCategory, setExpenseCategory] = useState('نقل');
   const [expenseAmount, setExpenseAmount] = useState('');
   const [expenseNote, setExpenseNote] = useState('');
+  const [expenseLocationId,setExpenseLocationId]=useState('loc-depot-main');
   const [customers, setCustomers] = useState<CustomerRecord[]>([]);
   const [outstandingInvoices, setOutstandingInvoices] = useState<OutstandingInvoice[]>([]);
   const [suppliers, setSuppliers] = useState<SupplierRecord[]>([]);
@@ -78,20 +108,27 @@ export default function App() {
   const [purchaseSupplierId, setPurchaseSupplierId] = useState('');
   const [purchaseLines, setPurchaseLines] = useState<Array<{productId:string;quantity:string;unitCost:string;batchCode:string;expiryDate:string}>>([{productId:'',quantity:'1',unitCost:'',batchCode:'',expiryDate:''}]);
   const [collectionInvoiceId, setCollectionInvoiceId] = useState('');
+  const [collectionLocationId,setCollectionLocationId]=useState('loc-depot-main');
   const [collectionAmount, setCollectionAmount] = useState('');
   const [customerName, setCustomerName] = useState('');
   const [editingCustomerId,setEditingCustomerId]=useState<string|null>(null);
   const [customerPhone, setCustomerPhone] = useState('');
   const [customerCity, setCustomerCity] = useState('');
   const [saleCustomerId, setSaleCustomerId] = useState('');
+  const [saleStockLocations,setSaleStockLocations]=useState<Array<{id:string;label:string;location_type:'depot'|'vehicle';vehicle_id:string|null}>>([]);
+  const [saleLocationId,setSaleLocationId]=useState('loc-depot-main');
+  const [saleLocationStock,setSaleLocationStock]=useState<Record<string,number>>({});
+  const [saleStockRevision,setSaleStockRevision]=useState(0);
   const [saleLines, setSaleLines] = useState<Array<{productId:string;quantity:string}>>([{productId:'',quantity:'1'}]);
   const [saleDiscount, setSaleDiscount] = useState('0');
   const [saleCollected, setSaleCollected] = useState('');
   const [lastInvoice, setLastInvoice] = useState<null | {number:string;date:string;customer:string;phone:string|null;city:string|null;seller:string;lines:Array<{name:string;quantity:number;unitPrice:number;total:number}>;subtotal:number;discount:number;total:number;collected:number;due:number}>(null);
   const [form, setForm] = useState(emptyForm);
+  const [productGallery,setProductGallery]=useState<{name:string;images:string[];index:number}|null>(null);
   const [editingProductId,setEditingProductId]=useState<string|null>(null);
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
+  const [photoLoading,setPhotoLoading]=useState(false);
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
   const [search, setSearch] = useState('');
@@ -104,6 +141,21 @@ export default function App() {
   const [language,setLanguage]=useState<AppLanguage>(()=>{const saved=localStorage.getItem('tatbiqi.language');return saved==='fr'||saved==='en'?saved:'ar';});
   useEffect(()=>{localStorage.setItem('tatbiqi.language',language);document.documentElement.lang=language;document.documentElement.dir=language==='ar'?'rtl':'ltr';},[language]);
   const tr=(key:Parameters<typeof translate>[1])=>translate(language,key);
+  const openProductGallery=(images:string[],name:string)=>{if(images.length)setProductGallery({name,images,index:0});};
+  const addProductPhotos=async(files:File[],input:HTMLInputElement)=>{
+    if(!files.length)return;
+    if(form.imageLocalUris.length+files.length>5){setError('يمكن إضافة خمس صور كحد أقصى للمنتج.');input.value='';return;}
+    if(files.some(file=>!file.type.startsWith('image/'))){setError('اختار ملفات صور صالحة فقط.');input.value='';return;}
+    if(files.some(file=>file.size>10*1024*1024)){setError('كل صورة خاصها تكون أقل من 10 ميغابايت قبل الضغط.');input.value='';return;}
+    setPhotoLoading(true);
+    try{
+      const loaded:string[]=[];for(const file of files)loaded.push(await compressProductImage(file));
+      setForm(current=>({...current,imageLocalUris:[...current.imageLocalUris,...loaded]}));
+      setError('');
+    }catch(reason){setError(reason instanceof Error?reason.message:'تعذر قراءة الصور.');}
+    finally{input.value='';setPhotoLoading(false);}
+  };
+
   const workspaceNavigation=currentUser?getWorkspaceNavigation(currentUser.role,tr):[];
   const browserPreview=Capacitor.getPlatform()==='web'&&new URLSearchParams(window.location.search).get('preview')==='1';
 
@@ -121,14 +173,22 @@ export default function App() {
       ]);
       const loadedUsers=(usersResult.values??[]) as unknown as AuthUser[];
       setTeamUsers(loadedUsers);
-      setAuthUsers(loadedUsers);
-      const owner=loadedUsers.find(user=>user.id==='local-owner');
+      // Personal mode: retain legacy team records for audit/history, but only the local owner can sign in.
+      const owner=getPersonalOwner(loadedUsers);
+      setAuthUsers(owner?[owner]:[]);
       setAuthMode(owner?.pin_hash&&owner?.pin_salt?'login':'setup');
-      setAuthUserId(owner?.id??loadedUsers.find(user=>user.is_active===1&&user.pin_hash&&user.pin_salt)?.id??'local-owner');
+      setAuthUserId('local-owner');
       await refreshDistributionOrders(db);
       await refreshCashSessions(db);
       setTeamVehicles((vehiclesResult.values??[]) as unknown as TeamVehicle[]);
+      const stockLocationRows=await db.query("SELECT sl.id,sl.label,sl.location_type,sl.vehicle_id FROM stock_locations sl LEFT JOIN vehicles v ON v.id=sl.vehicle_id WHERE sl.is_active=1 AND (sl.location_type='depot' OR sl.id=(SELECT sl2.id FROM stock_locations sl2 JOIN vehicles v2 ON v2.id=sl2.vehicle_id WHERE sl2.location_type='vehicle' AND sl2.is_active=1 AND v2.is_active=1 AND v2.vehicle_type='van_sales' AND (v2.assigned_user_id IS NULL OR v2.assigned_user_id=?) ORDER BY CASE WHEN v2.assigned_user_id=? THEN 0 ELSE 1 END,v2.created_at LIMIT 1)) ORDER BY CASE sl.location_type WHEN 'depot' THEN 0 ELSE 1 END,sl.label",[owner?.id??'local-owner',owner?.id??'local-owner']);
+      const loadedStockLocations=(stockLocationRows.values??[]) as unknown as Array<{id:string;label:string;location_type:'depot'|'vehicle';vehicle_id:string|null}>;
+      setSaleStockLocations(loadedStockLocations);
+      setSaleLocationId(current=>loadedStockLocations.some(x=>x.id===current)?current:(loadedStockLocations.find(x=>x.location_type==='depot')?.id??''));
+      setCollectionLocationId(current=>loadedStockLocations.some(x=>x.id===current)?current:(loadedStockLocations.find(x=>x.location_type==='depot')?.id??''));
+      setExpenseLocationId(current=>loadedStockLocations.some(x=>x.id===current)?current:(loadedStockLocations.find(x=>x.location_type==='depot')?.id??''));
       await refresh(repo);
+      setSaleStockRevision(value=>value+1);
       setCustomers(await new CustomerRepository(db).list());
       setOutstandingInvoices(await new PaymentRepository(db).listOutstanding());
       setSuppliers(await new SupplierRepository(db).list());
@@ -140,6 +200,18 @@ export default function App() {
       .finally(() => { if (alive) setLoading(false); });
     return () => { alive = false; };
   }, [refresh,browserPreview]);
+
+  useEffect(()=>{
+    if(!currentUser||!saleLocationId){setSaleLocationStock({});return;}
+    let active=true;
+    void openAppDatabase().then(db=>db.query(
+      "SELECT sb.product_id,COALESCE(SUM(sb.quantity),0) AS quantity FROM stock_balances sb LEFT JOIN product_batches pb ON pb.id=sb.batch_id WHERE sb.location_id=? AND sb.variant_id IS NULL AND (sb.batch_id IS NULL OR pb.expiry_date IS NULL OR pb.expiry_date>=date('now','localtime')) GROUP BY sb.product_id",
+      [saleLocationId],
+    )).then(result=>{
+      if(active)setSaleLocationStock(Object.fromEntries((result.values??[]).map(row=>[String(row.product_id),Number(row.quantity??0)])));
+    }).catch(reason=>{if(active)setError(reason instanceof Error?reason.message:'تعذر تحميل مخزون مصدر البيع.');});
+    return()=>{active=false;};
+  },[currentUser?.id,saleLocationId,saleStockRevision]);
 
   async function scanProductBarcode(target:'product'|'sale'|'purchase'|'stock'|'order'='product',index=0){
     setError('');setNotice('');
@@ -543,7 +615,7 @@ export default function App() {
         quantity, movementType: stockDirection === 'in' ? 'purchase_receipt' : stockOutType,
         note: stockDirection === 'in' ? 'إدخال للمستودع' : 'إخراج من المستودع',
       });
-      await refresh(repository); setExpiryAlerts(await new StockRepository(db).getExpiryAlerts()); setMovementHistory(await new StockRepository(db).getRecentMovements()); setStockQuantity('1'); setNotice('تسجلات حركة المخزون بنجاح.');
+      await refresh(repository); setSaleStockRevision(value=>value+1); setExpiryAlerts(await new StockRepository(db).getExpiryAlerts()); setMovementHistory(await new StockRepository(db).getRecentMovements()); setStockQuantity('1'); setNotice('تسجلات حركة المخزون بنجاح.');
     } catch (reason) { setError(reason instanceof Error ? reason.message : 'تعذر تسجيل الحركة.'); }
     finally { setSaving(false); }
   }
@@ -567,6 +639,9 @@ export default function App() {
   async function submitExpense(event: FormEvent<HTMLFormElement>) {
     if(!requirePermission('manage_expenses'))return;
     event.preventDefault();
+    const expenseLocation=saleStockLocations.find(location=>location.id===expenseLocationId);
+    if(!expenseLocation){setError('اختار مصدر المصروف.');return;}
+    if(expenseLocation.location_type==='vehicle'&&!expenseLocation.vehicle_id){setError('السيارة المختارة ما مربوطةش بسيارة نشيطة.');return;}
     setError(''); setNotice(''); setSaving(true);
     try {
       const db = await openAppDatabase();
@@ -574,8 +649,10 @@ export default function App() {
         id: crypto.randomUUID(), expenseNumber: 'EXP-' + Date.now(),
         category: expenseCategory, amountMinor: madToMinorUnits(Number(expenseAmount)),
         paymentMethod: 'cash', paidBy: currentUser?.id??'local-owner', note: expenseNote,
+        vehicleId:expenseLocation.location_type==='vehicle'?expenseLocation.vehicle_id:null,
       });
       setFinancialSummary(await new ReportsRepository(db).getFinancialSummary());
+      setSaleStockRevision(value=>value+1);
       setExpenseAmount(''); setExpenseNote('');
       setNotice('تسجل المصروف وتحدث صافي الربح.');
     } catch (reason) { setError(reason instanceof Error ? reason.message : 'تعذر تسجيل المصروف.'); }
@@ -614,6 +691,7 @@ export default function App() {
       });
       const repo = repository ?? new ProductRepository(db);
       await refresh(repo);
+      setSaleStockRevision(value=>value+1);
       setSuppliers(await new SupplierRepository(db).list());
       setExpiryAlerts(await new StockRepository(db).getExpiryAlerts());
       setMovementHistory(await new StockRepository(db).getRecentMovements());
@@ -627,6 +705,9 @@ export default function App() {
     if(!requirePermission('collect_customer_debt'))return;
     event.preventDefault();
     if (!collectionInvoiceId) { setError('اختار الفاتورة أولاً.'); return; }
+    const collectionLocation=saleStockLocations.find(location=>location.id===collectionLocationId);
+    if(!collectionLocation){setError('اختار مصدر تحصيل صالح.');return;}
+    if(collectionLocation.location_type==='vehicle'&&!collectionLocation.vehicle_id){setError('السيارة المختارة ما مربوطةش بسيارة نشيطة.');return;}
     setError(''); setNotice(''); setSaving(true);
     try {
       const db = await openAppDatabase();
@@ -634,10 +715,12 @@ export default function App() {
         id: crypto.randomUUID(), invoiceId: collectionInvoiceId,
         amountMinor: madToMinorUnits(Number(collectionAmount)),
         method: 'cash', receivedBy: currentUser?.id??'local-owner',
+        vehicleId:collectionLocation.location_type==='vehicle'?collectionLocation.vehicle_id:null,
       });
       setCustomers(await new CustomerRepository(db).list());
       setOutstandingInvoices(await new PaymentRepository(db).listOutstanding());
       setFinancialSummary(await new ReportsRepository(db).getFinancialSummary());
+      setSaleStockRevision(value=>value+1);
       setCollectionAmount('');
       setNotice('تسجل التسديد. الدين المتبقي فالفاتورة: ' + formatMad(result.dueMinor));
     } catch (reason) { setError(reason instanceof Error ? reason.message : 'تعذر تسجيل التسديد.'); }
@@ -698,14 +781,28 @@ export default function App() {
       const db = await openAppDatabase();
       const discountMinor = madToMinorUnits(Number(saleDiscount || 0));
       const collectedMinor = madToMinorUnits(Number(saleCollected || 0));
-      const result = await new SalesRepository(db).create({
-        id: crypto.randomUUID(), invoiceNumber: 'T-' + Date.now(),
-        customerId: saleCustomerId, sellerUserId: currentUser?.id??'local-owner', locationId: 'loc-depot-main',
-        lines: saleLines.map(line=>({productId:line.productId,quantity:Number(line.quantity)})),
-        discountMinor, collectedMinor, paymentMethod: 'cash',
-      });
+      const ownerId=currentUser?.id??'local-owner';
+      const freshLocations=await db.query("SELECT sl.id,sl.label,sl.location_type,sl.vehicle_id FROM stock_locations sl LEFT JOIN vehicles v ON v.id=sl.vehicle_id WHERE sl.is_active=1 AND (sl.location_type='depot' OR sl.id=(SELECT sl2.id FROM stock_locations sl2 JOIN vehicles v2 ON v2.id=sl2.vehicle_id WHERE sl2.location_type='vehicle' AND sl2.is_active=1 AND v2.is_active=1 AND v2.vehicle_type='van_sales' AND (v2.assigned_user_id IS NULL OR v2.assigned_user_id=?) ORDER BY CASE WHEN v2.assigned_user_id=? THEN 0 ELSE 1 END,v2.created_at LIMIT 1)) ORDER BY CASE sl.location_type WHEN 'depot' THEN 0 ELSE 1 END,sl.label",[ownerId,ownerId]);
+      const currentLocations=(freshLocations.values??[]) as unknown as typeof saleStockLocations;
+      setSaleStockLocations(currentLocations);
+      const selectedLocation=currentLocations.find(location=>location.id===saleLocationId);
+      if(!selectedLocation)throw new Error('اختار مصدر مخزون نشيط قبل تسجيل البيع.');
+      if(selectedLocation.location_type==='vehicle'&&!selectedLocation.vehicle_id)throw new Error('مخزن السيارة ما مربوطش بسيارة نشيطة.');
+      const saleInput={
+        id:crypto.randomUUID(),invoiceNumber:'T-'+Date.now(),
+        customerId:saleCustomerId,sellerUserId:currentUser?.id??'local-owner',locationId:selectedLocation.id,
+        vehicleId:selectedLocation.location_type==='vehicle'?selectedLocation.vehicle_id:null,
+        lines:saleLines.map(line=>({productId:line.productId,quantity:Number(line.quantity)})),
+        discountMinor,collectedMinor,paymentMethod:'cash' as const,
+        note:selectedLocation.location_type==='vehicle'?'بيع مباشر من السيارة':'بيع مباشر من المستودع',
+      };
+      const salesRepository=new SalesRepository(db);
+      const result=selectedLocation.location_type==='vehicle'
+        ?await salesRepository.createWithVehicleCashSession(saleInput)
+        :await salesRepository.create(saleInput);
       const repo = repository ?? new ProductRepository(db);
       await refresh(repo);
+      setSaleStockRevision(value=>value+1);
       setCustomers(await new CustomerRepository(db).list());
       setOutstandingInvoices(await new PaymentRepository(db).listOutstanding());
       setSuppliers(await new SupplierRepository(db).list());
@@ -735,7 +832,7 @@ export default function App() {
       const input={id:editingProductId??crypto.randomUUID(),name:form.name,category:form.category,subcategory:form.subcategory,
         baseUnit:form.unit,piecesPerCarton:form.unit==='carton'?Number(form.pieces):null,
         purchaseCostMinor:madToMinorUnits(Number(form.cost)),salePriceMinor:madToMinorUnits(Number(form.price)),
-        lowStockThreshold:Number(form.threshold),barcode:form.barcode,imageLocalUri:form.imageLocalUri};
+        lowStockThreshold:Number(form.threshold),barcode:form.barcode,imageLocalUris:form.imageLocalUris,imageLocalUri:form.imageLocalUris[0]??null};
       if(editingProductId)await repository.update(input);else await repository.create(input);
       await refresh(repository);setForm(emptyForm);setEditingProductId(null);setNotice(editingProductId?'تحدّث المنتج بلا ما تبدل تاريخ الفواتير أو المخزون.':'تسجل المنتج بنجاح.');
     } catch (reason) { setError(reason instanceof Error ? reason.message : 'تعذر حفظ المنتج.'); }
@@ -751,6 +848,7 @@ export default function App() {
       {loading && <div className="message">كنوجد قاعدة البيانات...</div>}
       {!loading && error && <div className="message error" role="alert">{error}<small>المعاينة فالمتصفح ما كتخزنش البيانات؛ افتح تطبيق Android المبني باش تجرب SQLite.</small></div>}
       {notice && <div className="message success" role="status">{notice}</div>}
+      {productGallery&&<div className="product-gallery-overlay" role="dialog" aria-modal="true" aria-label={'صور '+productGallery.name}><div className="product-gallery-dialog"><div className="product-gallery-heading"><strong>{productGallery.name}</strong><button type="button" className="secondary-button" onClick={()=>setProductGallery(null)}>إغلاق</button></div><img src={productGallery.images[productGallery.index]} alt={productGallery.name}/><div className="product-gallery-controls"><button type="button" className="secondary-button" disabled={productGallery.index===0} onClick={()=>setProductGallery(current=>current?{...current,index:Math.max(0,current.index-1)}:null)}>السابق</button><span>{productGallery.index+1} / {productGallery.images.length}</span><button type="button" className="secondary-button" disabled={productGallery.index===productGallery.images.length-1} onClick={()=>setProductGallery(current=>current?{...current,index:Math.min(current.images.length-1,current.index+1)}:null)}>التالي</button></div></div></div>}
       {barcodeScanning&&<div className="barcode-scanner-overlay"><div className="barcode-scanner-frame"><span>وجه الكاميرا نحو باركود المنتج</span><span className="barcode-scanner-corners"/><button type="button" className="secondary-button" onClick={stopBarcodeScan}>إلغاء المسح</button></div></div>}
       {lastInvoice&&<section className="panel last-invoice-actions"><div><strong>آخر فاتورة: {lastInvoice.number}</strong><p className="hint">الفاتورة محفوظة فقاعدة البيانات، وتقدر تطبعها أو تحفظها PDF.</p></div><button type="button" className="primary-button" onClick={()=>window.print()}>طباعة الفاتورة / PDF</button></section>}
       {lastInvoice&&<section id="invoice-print-root" aria-label="فاتورة البيع">
@@ -762,14 +860,14 @@ export default function App() {
       </section>}
 
       {!loading&&!currentUser&&authMode==='setup'&&<section className="panel auth-panel"><div className="panel-heading"><div><h3>إعداد دخول المالك</h3><p>أول مرة خاصك تختار رمز PIN خاص بالمالك. غادي يتخزن كـ hash مملح، ماشي كنص واضح.</p></div></div><form onSubmit={setupOwnerPin}><label>رمز PIN (4 إلى 8 أرقام)<input type="password" inputMode="numeric" autoComplete="new-password" maxLength={8} required value={setupPin} onChange={e=>setSetupPin(e.target.value)} /></label><label>تأكيد رمز PIN<input type="password" inputMode="numeric" autoComplete="new-password" maxLength={8} required value={setupPinConfirm} onChange={e=>setSetupPinConfirm(e.target.value)} /></label><button className="primary-button" disabled={saving}>{saving?'كيتم الإعداد...':'حفظ رمز المالك والدخول'}</button></form></section>}
-      {!loading&&!currentUser&&authMode==='login'&&<section className="panel auth-panel"><div className="panel-heading"><div><h3>تسجيل الدخول</h3><p>اختار المستخدم ودخل رمز PIN ديالو.</p></div></div><form onSubmit={loginUser}><label>المستخدم<select required value={authUserId} onChange={e=>setAuthUserId(e.target.value)}>{authUsers.filter(user=>user.is_active===1&&user.pin_hash&&user.pin_salt).map(user=><option key={user.id} value={user.id}>{user.display_name} · {tr(roleLabels[user.role])}</option>)}</select></label><label>رمز PIN<input type="password" inputMode="numeric" autoComplete="current-password" maxLength={8} required value={authPin} onChange={e=>setAuthPin(e.target.value)} /></label><button className="primary-button" disabled={saving}>{saving?'كيتم التحقق...':'دخول'}</button></form></section>}
+      {!loading&&!currentUser&&authMode==='login'&&<section className="panel auth-panel"><div className="panel-heading"><div><h3>دخول المالك</h3><p>دخل رمز PIN ديالك باش تفتح مساحة العمل الشخصية.</p></div></div><form onSubmit={loginUser}><p className="hint">الدخول الشخصي للمالك فقط</p><label>رمز PIN<input type="password" inputMode="numeric" autoComplete="current-password" maxLength={8} required value={authPin} onChange={e=>setAuthPin(e.target.value)} /></label><button className="primary-button" disabled={saving}>{saving?'كيتم التحقق...':'دخول'}</button></form></section>}
       {currentUser?.role==='order_rep'&&repository&&<div className="content-grid">
         <section id="role-orders" data-section="management" className="panel team-panel">
           <div className="panel-heading"><div><h3>تسجيل طلب محل</h3><p>سجل الكميات المطلوبة من المحل وأرسلها للديبو للتحضير</p></div><span className="step-mark">طلب جديد</span></div>
           <form onSubmit={submitDistributionOrder}>
             <label>المحل / الزبون<select required value={orderCustomerId} onChange={e=>setOrderCustomerId(e.target.value)}><option value="">اختار المحل</option>{customers.map(customer=><option key={customer.id} value={customer.id}>{customer.name}</option>)}</select></label>
             <label>سيارة التوصيل (اختياري)<select value={orderVehicleId} onChange={e=>setOrderVehicleId(e.target.value)}><option value="">تتحدد لاحقاً من الديبو</option>{teamVehicles.filter(vehicle=>vehicle.vehicle_type==='delivery').map(vehicle=><option key={vehicle.id} value={vehicle.id}>{vehicle.label}</option>)}</select></label>
-            {orderLines.map((line,index)=><div className="sale-line" key={index}><ProductCardPicker products={products} value={line.productId} onChange={value=>setOrderLines(current=>current.map((item,i)=>i===index?{...item,productId:value}:item))}/><button type="button" className="secondary-button" onClick={()=>scanProductBarcode('order',index)}>مسح باركود المنتج</button><label>الكمية المطلوبة<input required type="number" min="0.01" step="0.01" value={line.quantity} onChange={e=>setOrderLines(current=>current.map((item,i)=>i===index?{...item,quantity:e.target.value}:item))}/></label><button type="button" className="remove-line" disabled={orderLines.length===1} onClick={()=>setOrderLines(current=>current.filter((_,i)=>i!==index))}>حذف السطر</button></div>)}
+            {orderLines.map((line,index)=><div className="sale-line" key={index}><ProductCardPicker products={products} value={line.productId} onImagesClick={openProductGallery} onChange={value=>setOrderLines(current=>current.map((item,i)=>i===index?{...item,productId:value}:item))}/><button type="button" className="secondary-button" onClick={()=>scanProductBarcode('order',index)}>مسح باركود المنتج</button><label>الكمية المطلوبة<input required type="number" min="0.01" step="0.01" value={line.quantity} onChange={e=>setOrderLines(current=>current.map((item,i)=>i===index?{...item,quantity:e.target.value}:item))}/></label><button type="button" className="remove-line" disabled={orderLines.length===1} onClick={()=>setOrderLines(current=>current.filter((_,i)=>i!==index))}>حذف السطر</button></div>)}
             <button type="button" className="secondary-button" onClick={()=>setOrderLines(current=>[...current,{productId:'',quantity:'1'}])}>+ إضافة منتج</button>
             <button className="primary-button" disabled={saving||customers.length===0||products.length===0}>إرسال الطلب للديبو</button>
           </form>
@@ -790,8 +888,9 @@ export default function App() {
 
         <section id="role-depot-sales" className="panel sales-panel"><div className="panel-heading"><div><h3>بيع من المستودع</h3><p>بيع مباشر من مخزون الديبو مع أداء جزئي أو آجل</p></div></div>
           <form onSubmit={submitSale}>
+            <label>مصدر المخزون<select required value={saleLocationId} onChange={e=>setSaleLocationId(e.target.value)}><option value="">اختار المستودع أو السيارة</option>{saleStockLocations.map(location=><option key={location.id} value={location.id}>{location.location_type==='depot'?'المستودع · ':'السيارة · '}{location.label}</option>)}</select></label>
             <label>الزبون<select required value={saleCustomerId} onChange={e=>setSaleCustomerId(e.target.value)}><option value="">اختار الزبون</option>{customers.map(customer=><option key={customer.id} value={customer.id}>{customer.name}</option>)}</select></label>
-            {saleLines.map((line,index)=><div className="sale-line" key={index}><ProductCardPicker products={products} value={line.productId} onChange={value=>setSaleLines(current=>current.map((item,i)=>i===index?{...item,productId:value}:item))}/><button type="button" className="secondary-button" onClick={()=>scanProductBarcode('sale',index)}>مسح باركود المنتج</button><label>الكمية<input type="number" min="0.01" step="0.01" required value={line.quantity} onChange={e=>setSaleLines(current=>current.map((item,i)=>i===index?{...item,quantity:e.target.value}:item))}/></label><button type="button" className="remove-line" disabled={saleLines.length===1} onClick={()=>setSaleLines(current=>current.filter((_,i)=>i!==index))}>حذف السطر</button></div>)}
+            {saleLines.map((line,index)=><div className="sale-line" key={index}><ProductCardPicker products={products} value={line.productId} onImagesClick={openProductGallery} onChange={value=>setSaleLines(current=>current.map((item,i)=>i===index?{...item,productId:value}:item))}/><button type="button" className="secondary-button" onClick={()=>scanProductBarcode('sale',index)}>مسح باركود المنتج</button><label>الكمية<input type="number" min="0.01" step="0.01" required value={line.quantity} onChange={e=>setSaleLines(current=>current.map((item,i)=>i===index?{...item,quantity:e.target.value}:item))}/></label><button type="button" className="remove-line" disabled={saleLines.length===1} onClick={()=>setSaleLines(current=>current.filter((_,i)=>i!==index))}>حذف السطر</button></div>)}
             <button type="button" className="secondary-button" onClick={()=>setSaleLines(current=>[...current,{productId:'',quantity:'1'}])}>+ إضافة منتج</button>
             <label>التخفيض (DH)<input type="number" min="0" step="0.01" value={saleDiscount} onChange={e=>setSaleDiscount(e.target.value)}/></label>
             <label>المبلغ المؤدى دابا (DH)<input type="number" min="0" step="0.01" value={saleCollected} onChange={e=>setSaleCollected(e.target.value)}/></label>
@@ -800,6 +899,7 @@ export default function App() {
         </section>
         <section id="role-depot-debts" data-section="sales" className="panel collection-panel"><div className="panel-heading"><div><h3>تحصيل ديون الزبناء</h3><p>تسجيل أداء لاحق على فاتورة سابقة</p></div></div>
           <form onSubmit={submitCollection}>
+            <label>مصدر تحصيل النقد<select required value={collectionLocationId} onChange={e=>setCollectionLocationId(e.target.value)}><option value="">اختار المستودع أو السيارة</option>{saleStockLocations.map(location=><option key={location.id} value={location.id}>{location.location_type==='depot'?'المستودع · ':'السيارة · '}{location.label}</option>)}</select></label>
             <label>الفاتورة المستحقة<select required value={collectionInvoiceId} onChange={e=>setCollectionInvoiceId(e.target.value)}><option value="">اختار الفاتورة</option>{outstandingInvoices.map(invoice=><option key={invoice.invoiceId} value={invoice.invoiceId}>{invoice.invoiceNumber} · {invoice.customerName} · باقي {formatMad(invoice.dueMinor)}</option>)}</select></label>
             <label>المبلغ المستخلص (DH)<input type="number" min="0.01" step="0.01" required value={collectionAmount} onChange={e=>setCollectionAmount(e.target.value)}/></label>
             <button className="primary-button" disabled={saving||outstandingInvoices.length===0}>تأكيد تحصيل الدين</button>
@@ -814,7 +914,7 @@ export default function App() {
         <section id="role-van-sales" className="panel sales-panel"><div className="panel-heading"><div><h3>بيع مباشر من السيارة</h3><p>الفاتورة كتخصم من مخزون السيارة المعيّنة ليك فقط</p></div><span className="step-mark">بيع السيارة</span></div>
           <form onSubmit={submitVehicleSale}>
             <label>الزبون<select required value={saleCustomerId} onChange={e=>setSaleCustomerId(e.target.value)}><option value="">اختار الزبون</option>{customers.map(customer=><option key={customer.id} value={customer.id}>{customer.name}</option>)}</select></label>
-            {saleLines.map((line,index)=><div className="sale-line" key={index}><ProductCardPicker products={products} value={line.productId} onChange={value=>setSaleLines(current=>current.map((item,i)=>i===index?{...item,productId:value}:item))}/><button type="button" className="secondary-button" onClick={()=>scanProductBarcode('sale',index)}>مسح باركود المنتج</button><label>الكمية<input type="number" min="0.01" step="0.01" required value={line.quantity} onChange={e=>setSaleLines(current=>current.map((item,i)=>i===index?{...item,quantity:e.target.value}:item))}/></label><button type="button" className="remove-line" disabled={saleLines.length===1} onClick={()=>setSaleLines(current=>current.filter((_,i)=>i!==index))}>حذف السطر</button></div>)}
+            {saleLines.map((line,index)=><div className="sale-line" key={index}><ProductCardPicker products={products} value={line.productId} onImagesClick={openProductGallery} onChange={value=>setSaleLines(current=>current.map((item,i)=>i===index?{...item,productId:value}:item))}/><button type="button" className="secondary-button" onClick={()=>scanProductBarcode('sale',index)}>مسح باركود المنتج</button><label>الكمية<input type="number" min="0.01" step="0.01" required value={line.quantity} onChange={e=>setSaleLines(current=>current.map((item,i)=>i===index?{...item,quantity:e.target.value}:item))}/></label><button type="button" className="remove-line" disabled={saleLines.length===1} onClick={()=>setSaleLines(current=>current.filter((_,i)=>i!==index))}>حذف السطر</button></div>)}
             <button type="button" className="secondary-button" onClick={()=>setSaleLines(current=>[...current,{productId:'',quantity:'1'}])}>+ إضافة منتج</button>
             <label>المبلغ النقدي المحصل دابا (DH)<input type="number" min="0" step="0.01" value={saleCollected} onChange={e=>setSaleCollected(e.target.value)} placeholder="0 إذا البيع بالدين"/></label>
             <button className="primary-button" disabled={saving||customers.length===0||products.length===0}>تأكيد البيع وخصم مخزون السيارة</button>
@@ -868,13 +968,13 @@ export default function App() {
           </div></div>
           <div className="dashboard-bottom"><article><strong>الطلبات المفتوحة</strong><b>{distributionOrders.filter(order=>!['delivered','cancelled'].includes(order.status)).length}</b><span>طلبات تحتاج متابعة</span></article><article><strong>تنبيهات الصلاحية</strong><b>{expiryAlerts.length}</b><span>دفعات مسجلة بتاريخ صلاحية</span></article><article><strong>فواتير مؤكدة</strong><b>{financialSummary?.invoiceCount??0}</b><span>إجمالي الفواتير</span></article></div>
         </section>
-        <section data-section="sales" className="panel team-panel">
+        <section data-section="sales" className="panel team-panel owner-legacy-orders">
           <div className="panel-heading"><div><h3>طلبات المحلات</h3><p>مندوب الطلبات يسجل طلب الزبون، والديبو يتابع التحضير والتجهيز</p></div><span className="step-mark">01</span></div>
           <form onSubmit={submitDistributionOrder}>
             <label>المحل / الزبون<select required value={orderCustomerId} onChange={e=>setOrderCustomerId(e.target.value)}><option value="">اختار المحل</option>{customers.map(customer=><option key={customer.id} value={customer.id}>{customer.name}</option>)}</select></label>
             <div className="two-cols"><label>مندوب الطلبات<input value={currentUser?.display_name??''} disabled /></label>
             <label>سيارة التوصيل (اختياري)<select value={orderVehicleId} onChange={e=>setOrderVehicleId(e.target.value)}><option value="">تتحدد لاحقاً</option>{teamVehicles.filter(vehicle=>vehicle.vehicle_type==='delivery').map(vehicle=><option key={vehicle.id} value={vehicle.id}>{vehicle.label} · {vehicle.assigned_name||'بدون سائق'}</option>)}</select></label></div>
-            {orderLines.map((line,index)=><div className="sale-line" key={index}><ProductCardPicker products={products} value={line.productId} onChange={value=>setOrderLines(current=>current.map((item,i)=>i===index?{...item,productId:value}:item))}/><button type="button" className="secondary-button" onClick={()=>scanProductBarcode('sale',index)}>مسح باركود المنتج</button><label>الكمية المطلوبة<input required type="number" min="0.01" step="0.01" value={line.quantity} onChange={e=>setOrderLines(current=>current.map((item,i)=>i===index?{...item,quantity:e.target.value}:item))}/></label><button type="button" className="remove-line" disabled={orderLines.length===1} onClick={()=>setOrderLines(current=>current.filter((_,i)=>i!==index))}>حذف السطر</button></div>)}
+            {orderLines.map((line,index)=><div className="sale-line" key={index}><ProductCardPicker products={products} value={line.productId} onImagesClick={openProductGallery} onChange={value=>setOrderLines(current=>current.map((item,i)=>i===index?{...item,productId:value}:item))}/><button type="button" className="secondary-button" onClick={()=>scanProductBarcode('sale',index)}>مسح باركود المنتج</button><label>الكمية المطلوبة<input required type="number" min="0.01" step="0.01" value={line.quantity} onChange={e=>setOrderLines(current=>current.map((item,i)=>i===index?{...item,quantity:e.target.value}:item))}/></label><button type="button" className="remove-line" disabled={orderLines.length===1} onClick={()=>setOrderLines(current=>current.filter((_,i)=>i!==index))}>حذف السطر</button></div>)}
             <button type="button" className="secondary-button" onClick={()=>setOrderLines(current=>[...current,{productId:'',quantity:'1'}])}>+ إضافة منتج للطلب</button>
             <button className="primary-button" disabled={saving||customers.length===0||products.length===0||teamUsers.every(user=>user.role!=='order_rep')}>إرسال الطلب للديبو</button>
           </form>
@@ -882,7 +982,7 @@ export default function App() {
           {distributionOrders.length===0?<p className="hint">مازال ما تسجل حتى طلب.</p>:distributionOrders.map(order=><article className="team-row" key={order.id}><div><strong>{order.order_number} · {order.customer_name}</strong><span>{order.created_by_name} · {order.vehicle_label||'بلا سيارة محددة'} · {formatMad(order.total_minor)}</span><span>الحالة: {({draft:'مسودة',submitted:'مرسل للديبو',accepted:'مقبول',preparing:'قيد التحضير',ready:'جاهز للتحميل',partially_delivered:'تسليم جزئي',delivered:'تم التسليم',cancelled:'ملغى'} as Record<string,string>)[order.status]}</span></div><div className="order-actions">{order.status==='submitted'&&<button type="button" className="secondary-button" disabled={saving} onClick={()=>changeOrderStatus(order,'accepted')}>قبول الطلب</button>}{order.status==='accepted'&&<button type="button" className="secondary-button" disabled={saving} onClick={()=>changeOrderStatus(order,'preparing')}>بدء التحضير</button>}{order.status==='preparing'&&<button type="button" className="primary-button" disabled={saving} onClick={()=>changeOrderStatus(order,'ready')}>تأكيد الجاهزية</button>}{(order.status==='ready'||order.status==='partially_delivered')&&<><div className="order-delivery-lines">{(orderDeliveryLines[order.id]??[]).filter(line=>line.remaining_quantity>0).map(line=><label key={line.id}>{line.product_name_snapshot} · باقي {line.remaining_quantity}<input type="number" min="0" max={line.remaining_quantity} step="0.01" value={deliveryQuantities[order.id+':'+line.id]??String(line.remaining_quantity)} onChange={e=>setDeliveryQuantities(current=>({...current,[order.id+':'+line.id]:e.target.value}))}/></label>)}</div><label>المبلغ النقدي المستخلص (DH)<input type="number" min="0" step="0.01" value={deliveryCollectedAmounts[order.id]??'0'} onChange={e=>setDeliveryCollectedAmounts(current=>({...current,[order.id]:e.target.value}))} /></label>{order.status==='ready'&&<button type="button" className="secondary-button" disabled={saving||!order.assigned_vehicle_id} onClick={()=>loadOrderToVehicle(order)}>تحميل السيارة</button>}<button type="button" className="primary-button" disabled={saving} onClick={()=>deliverOrder(order)}>تأكيد الكميات المسلّمة وإصدار الفاتورة</button></>}</div></article>)}
           <p className="hint">كل تسليم كينشئ فاتورة بالكميات اللي تسلمات فعلاً، وكيخصمها من مخزون السيارة. الكميات اللي ما تسلماتش كتبقى فالطلب ويمكن تكملها فزيارة أخرى.</p>
         </section>
-        <section data-section="management" className="panel team-panel">
+        <section data-section="management" className="panel team-panel" hidden>
           <div className="panel-heading"><div><h3>الفريق وتعيين السيارات</h3><p>تسجيل أعضاء الفريق وربط سيارات البيع والتوصيل بالمسؤول عنها</p></div><span className="step-mark">الفريق</span></div>
           <form onSubmit={submitTeamMember}>
             <label>اسم المستخدم<input required value={teamName} onChange={e=>setTeamName(e.target.value)} placeholder="اسم المندوب أو السائق" /></label>
@@ -909,7 +1009,7 @@ export default function App() {
               </article>;
             })}
           </div>
-          <p className="hint">تسجيل الدخول محمي برمز PIN، والصلاحيات كتتحدد حسب الدور. قبل الاستعمال التجاري، خاص تجربة كل دور والعمليات ديالو على هاتف حقيقي.</p>
+          <p className="hint">الدخول محمي برمز PIN خاص بالمالك. بيانات الأعضاء القدامى محفوظة فالسجل وما كتستعملش لتسجيل الدخول الشخصي.</p>
         </section>
         <section id="inventory-section" data-section="inventory" className="panel form-panel"><div className="panel-heading"><div><h3>إضافة منتج</h3><p>المبالغ بالدرهم المغربي</p></div><span className="step-mark">01</span></div>
           <form onSubmit={submit}>
@@ -917,16 +1017,16 @@ export default function App() {
             <div className="two-cols"><label>الصنف<select value={form.category} onChange={e => setForm({...form,category:e.target.value})}><option>مواد غذائية</option><option>مشروبات</option><option>مواد التنظيف</option><option>العناية والتجميل</option><option>مواد منزلية</option><option>متنوعات</option></select></label><label>الصنف الفرعي<input value={form.subcategory} onChange={e => setForm({...form,subcategory:e.target.value})} placeholder="اختياري" /></label></div>
             <div className="two-cols"><label>وحدة البيع<select value={form.unit} onChange={e => setForm({...form,unit:e.target.value as 'piece'|'carton'})}><option value="piece">قطعة</option><option value="carton">كرتونة</option></select></label>{form.unit === 'carton' && <label>القطع في الكرتونة<input type="number" min="1" step="1" required value={form.pieces} onChange={e => setForm({...form,pieces:e.target.value})} /></label>}</div>
             <div className="two-cols"><label>ثمن الشراء (DH)<input type="number" min="0" step="0.01" required value={form.cost} onChange={e => setForm({...form,cost:e.target.value})} placeholder="0.00" /></label><label>ثمن البيع (DH)<input type="number" min="0" step="0.01" required value={form.price} onChange={e => setForm({...form,price:e.target.value})} placeholder="0.00" /></label></div>
-            <div className="two-cols"><label>حد التنبيه للمخزون<input type="number" min="0" step="0.01" value={form.threshold} onChange={e => setForm({...form,threshold:e.target.value})} /></label><label>الباركود<input value={form.barcode} onChange={e => setForm({...form,barcode:e.target.value})} placeholder="اختياري" /></label></div><label className="product-photo-picker">صورة المنتج (الكاميرا أو المعرض)<input type="file" accept="image/*" capture="environment" onChange={e=>{const file=e.target.files?.[0];if(!file)return;if(!file.type.startsWith('image/')){setError('اختار ملف صورة صالح.');return;}if(file.size>3*1024*1024){setError('الصورة كبيرة؛ اختار صورة أقل من 3 ميغابايت.');return;}const reader=new FileReader();reader.onload=()=>setForm(current=>({...current,imageLocalUri:String(reader.result??'')}));reader.onerror=()=>setError('تعذر قراءة الصورة.');reader.readAsDataURL(file);}} /></label>{form.imageLocalUri&&<div className="product-photo-preview"><img src={form.imageLocalUri} alt="معاينة صورة المنتج"/><button type="button" className="secondary-button" onClick={()=>setForm(current=>({...current,imageLocalUri:''}))}>حذف الصورة</button></div>}<button type="button" className="secondary-button barcode-scan-trigger" disabled={saving||barcodeScanning} onClick={()=>scanProductBarcode('product')}>مسح الباركود بالكاميرا</button>
+            <div className="two-cols"><label>حد التنبيه للمخزون<input type="number" min="0" step="0.01" value={form.threshold} onChange={e => setForm({...form,threshold:e.target.value})} /></label><label>الباركود<input value={form.barcode} onChange={e => setForm({...form,barcode:e.target.value})} placeholder="اختياري" /></label></div><label className="product-photo-picker">اختيار صور من المعرض (حتى 5 صور)<input type="file" accept="image/*" multiple disabled={photoLoading} onChange={e=>void addProductPhotos(Array.from(e.currentTarget.files??[]),e.currentTarget)}/></label><label className="product-photo-picker">التقاط صورة بالكاميرا<input type="file" accept="image/*" capture="environment" disabled={photoLoading||form.imageLocalUris.length>=5} onChange={e=>void addProductPhotos(Array.from(e.currentTarget.files??[]),e.currentTarget)}/></label>{photoLoading&&<p className="hint" role="status">جاري تجهيز الصور...</p>}{form.imageLocalUris.length>0&&<div className="product-photo-preview-grid">{form.imageLocalUris.map((uri,index)=><div className="product-photo-preview" key={index}><img src={uri} alt={'صورة المنتج '+(index+1)}/><button type="button" className="secondary-button" disabled={photoLoading} onClick={()=>setForm(current=>({...current,imageLocalUris:current.imageLocalUris.filter((_,i)=>i!==index)}))}>حذف</button></div>)}</div>}<button type="button" className="secondary-button barcode-scan-trigger" disabled={saving||barcodeScanning} onClick={()=>scanProductBarcode('product')}>مسح الباركود بالكاميرا</button>
             <button className="primary-button" disabled={saving}>{saving ? 'كيتم الحفظ...' : editingProductId?'حفظ التعديلات':'حفظ المنتج'}</button>
             {editingProductId&&<button type="button" className="secondary-button" disabled={saving} onClick={()=>{setEditingProductId(null);setForm(emptyForm);}}>إلغاء التعديل</button>}
           </form>
         </section>
         <section data-section="inventory" className="panel list-panel"><div className="panel-heading"><div><h3>لائحة المنتجات</h3><p>المخزون الحالي مجموع المستودع والسيارات</p></div><span className="step-mark">02</span></div>
           <input className="search-input" value={search} onChange={e => setSearch(e.target.value)} placeholder="قلب بالاسم أو الصنف أو الباركود..." />
-          {visibleProducts.length === 0 ? <div className="empty-state"><span>📦</span><strong>ما كاين حتى منتج دابا</strong><p>بدا بإضافة أول منتج من الاستمارة.</p></div> : <div className="product-catalog-grid">{visibleProducts.map(product => <article className="product-catalog-card" key={product.id}><div className="product-catalog-image">{product.image_local_uri?<img src={product.image_local_uri} alt={product.name} loading="lazy"/>:<span aria-label="لا توجد صورة">📦</span>}</div><div className="product-catalog-info"><strong>{product.name}</strong><span>{product.category||'بدون صنف'} · {formatMad(product.sale_price_minor)}</span><small>المخزون: {product.total_stock} {product.barcode?` · ${product.barcode}`:''}</small><button type="button" className="secondary-button" onClick={()=>{if(!requirePermission('manage_products'))return;setEditingProductId(product.id);setForm({name:product.name,category:product.category??'مواد غذائية',subcategory:product.subcategory??'',unit:product.base_unit==='carton'?'carton':'piece',pieces:String(product.pieces_per_carton??12),cost:(product.purchase_cost_minor/100).toFixed(2),price:(product.sale_price_minor/100).toFixed(2),threshold:String(product.low_stock_threshold),barcode:product.barcode??'',imageLocalUri:product.image_local_uri??''});setActiveSection('inventory');}}>تعديل</button></div></article>)}</div>}
+          {visibleProducts.length === 0 ? <div className="empty-state"><span>📦</span><strong>ما كاين حتى منتج دابا</strong><p>بدا بإضافة أول منتج من الاستمارة.</p></div> : <div className="product-catalog-grid">{visibleProducts.map(product => <article className="product-catalog-card" key={product.id}><button type="button" className="product-catalog-image" aria-label={'عرض صور '+product.name} onClick={()=>openProductGallery(product.image_local_uris??(product.image_local_uri?[product.image_local_uri]:[]),product.name)}>{product.image_local_uri?<img src={product.image_local_uri} alt={product.name} loading="lazy"/>:<span aria-label="لا توجد صورة">📦</span>}</button><div className="product-catalog-info"><strong>{product.name}</strong><span>{product.category||'بدون صنف'} · {formatMad(product.sale_price_minor)}</span><small>المخزون: {product.total_stock} {product.barcode?` · ${product.barcode}`:''}</small><button type="button" className="secondary-button" onClick={()=>{if(!requirePermission('manage_products'))return;setEditingProductId(product.id);setForm({name:product.name,category:product.category??'مواد غذائية',subcategory:product.subcategory??'',unit:product.base_unit==='carton'?'carton':'piece',pieces:String(product.pieces_per_carton??12),cost:(product.purchase_cost_minor/100).toFixed(2),price:(product.sale_price_minor/100).toFixed(2),threshold:String(product.low_stock_threshold),barcode:product.barcode??'',imageLocalUris:product.image_local_uris??(product.image_local_uri?[product.image_local_uri]:[])});setActiveSection('inventory');}}>تعديل</button></div></article>)}</div>}
         </section>
-        <StockAndReturnsPanel />
+        <StockAndReturnsPanel onStockChanged={()=>setSaleStockRevision(value=>value+1)} refreshKey={saleStockRevision}/>
         <DataBackupPanel />
         <section data-section="inventory" className="panel stock-panel"><div className="panel-heading"><div><h3>حركة المخزون</h3><p>إدخال أو إخراج الكمية من المستودع الرئيسي</p></div><span className="step-mark">03</span></div>
           <form onSubmit={submitStock}>
@@ -964,6 +1064,7 @@ export default function App() {
         </section>
         <section data-section="management" className="panel expense-panel"><div className="panel-heading"><div><h3>مصاريف التشغيل</h3><p>سجل النقل والوقود والكراء والمصاريف الأخرى</p></div><span className="step-mark">10</span></div>
           <form onSubmit={submitExpense}>
+            <label>مصدر المصروف<select required value={expenseLocationId} onChange={e=>setExpenseLocationId(e.target.value)}><option value="">اختار المستودع أو السيارة</option>{saleStockLocations.map(location=><option key={location.id} value={location.id}>{location.location_type==='depot'?'المستودع · ':'السيارة · '}{location.label}</option>)}</select></label>
             <label>تصنيف المصروف<select value={expenseCategory} onChange={e => setExpenseCategory(e.target.value)}><option>نقل</option><option>وقود</option><option>كراء</option><option>أجور</option><option>صيانة</option><option>اتصالات</option><option>مصاريف أخرى</option></select></label>
             <label>المبلغ (DH)<input type="number" min="0.01" step="0.01" required value={expenseAmount} onChange={e => setExpenseAmount(e.target.value)} placeholder="0.00" /></label>
             <label>ملاحظة<input value={expenseNote} onChange={e => setExpenseNote(e.target.value)} placeholder="اختياري" /></label>
@@ -1007,6 +1108,7 @@ export default function App() {
         </section>
         <section data-section="sales" className="panel collection-panel"><div className="panel-heading"><div><h3>تحصيل الديون</h3><p>تسجيل أداء لاحق على فاتورة سابقة</p></div><span className="step-mark">06</span></div>
           <form onSubmit={submitCollection}>
+            <label>مصدر تحصيل النقد<select required value={collectionLocationId} onChange={e=>setCollectionLocationId(e.target.value)}><option value="">اختار المستودع أو السيارة</option>{saleStockLocations.map(location=><option key={location.id} value={location.id}>{location.location_type==='depot'?'المستودع · ':'السيارة · '}{location.label}</option>)}</select></label>
             <label>الفاتورة المستحقة<select required value={collectionInvoiceId} onChange={e => setCollectionInvoiceId(e.target.value)}><option value="">اختار الفاتورة</option>{outstandingInvoices.map(invoice => <option key={invoice.invoiceId} value={invoice.invoiceId}>{invoice.invoiceNumber} · {invoice.customerName} · باقي {formatMad(invoice.dueMinor)}</option>)}</select></label>
             <label>المبلغ المستخلص (DH)<input type="number" min="0.01" step="0.01" required value={collectionAmount} onChange={e => setCollectionAmount(e.target.value)} placeholder="0.00" /></label>
             <button className="primary-button" disabled={saving || outstandingInvoices.length === 0}>{saving ? 'كيتسجل الأداء...' : 'تأكيد تحصيل الدين'}</button>
@@ -1015,9 +1117,10 @@ export default function App() {
         </section>
         <section id="sales-section" data-section="sales" className="panel sales-panel"><div className="panel-heading"><div><h3>فاتورة بيع جديدة</h3><p>فاتورة متعددة المنتجات مع تخفيض وأداء جزئي</p></div><span className="step-mark">05</span></div>
           <form onSubmit={submitSale}>
+            <label>مصدر المخزون<select required value={saleLocationId} onChange={e=>{setSaleLocationId(e.target.value);setSaleLines([{productId:'',quantity:'1'}]);}}><option value="">اختار المستودع أو السيارة</option>{saleStockLocations.map(location=><option key={location.id} value={location.id}>{location.location_type==='depot'?'المستودع · ':'السيارة · '}{location.label}</option>)}</select></label>
             <label>الزبون<select required value={saleCustomerId} onChange={e => setSaleCustomerId(e.target.value)}><option value="">اختار الزبون</option>{customers.map(customer => <option key={customer.id} value={customer.id}>{customer.name}</option>)}</select></label>
             {saleLines.map((line,index)=><div className="sale-line" key={index}>
-              <ProductCardPicker products={products} value={line.productId} onChange={value=>setSaleLines(current=>current.map((item,i)=>i===index?{...item,productId:value}:item))}/>
+              <ProductCardPicker products={products} stockByProduct={saleLocationStock} value={line.productId} onImagesClick={openProductGallery} quantity={Number(line.quantity)||1} onQuantityChange={quantity=>setSaleLines(current=>current.map((item,i)=>i===index?{...item,quantity:String(quantity)}:item))} onChange={value=>setSaleLines(current=>current.map((item,i)=>i===index?{...item,productId:value}:item))}/>
               <label>الكمية<input type="number" min="0.01" step="0.01" required value={line.quantity} onChange={e=>setSaleLines(current=>current.map((item,i)=>i===index?{...item,quantity:e.target.value}:item))} /></label>
               <button type="button" className="remove-line" disabled={saleLines.length===1} onClick={()=>setSaleLines(current=>current.filter((_,i)=>i!==index))}>حذف السطر</button>
             </div>)}
@@ -1026,9 +1129,9 @@ export default function App() {
             <label>المبلغ المؤدى دابا (DH)<input type="number" min="0" step="0.01" value={saleCollected} onChange={e => setSaleCollected(e.target.value)} placeholder="0.00 إذا البيع بالدين" /></label>
             <button className="primary-button" disabled={saving || products.length === 0 || customers.length === 0 || saleLines.length===0}>{saving ? 'كتتسجل الفاتورة...' : 'تأكيد البيع وخصم المخزون'}</button>
           </form>
-          <p className="hint">الفاتورة كتجمع عدة منتجات، وكتتسجل تفاصيل الثمن والتكلفة وكتنقص الكميات من المستودع. البيع كيرفض إلا ما كانش المخزون كافي.</p>
+          <p className="hint">اختار المستودع أو السيارة كمصدر للبيع. الفاتورة كتسجل تفاصيل الثمن والتكلفة وكتنقص غير من الموقع المختار؛ البيع بالدين أو الأداء الجزئي متاح.</p>
         </section>
-        <section data-section="management" className="panel team-panel">
+        <section data-section="management" className="panel team-panel" hidden style={{display:"none"}}>
           <div className="panel-heading"><div><h3>تسليم نقدية المبيعات للديبو</h3><p>تتبع المبالغ اللي جمعها السائق وإصدار وصل عند تسليمها للمالك أو مسؤول الديبو</p></div><span className="step-mark">النقدية</span></div>
           <form onSubmit={submitCashHandover}>
             <label>السائق / جلسة التحصيل<select required value={handoverSessionId} onChange={e=>setHandoverSessionId(e.target.value)}><option value="">اختار جلسة مفتوحة</option>{cashSessions.filter(session=>session.status==='open').map(session=><option key={session.id} value={session.id}>{session.user_name} · {session.vehicle_label||'بدون سيارة'} · باقي {formatMad(session.expected_cash_minor-session.handed_cash_minor)}</option>)}</select></label>
@@ -1064,7 +1167,8 @@ export default function App() {
           </div>
         </section>
         <InvoiceArchivePanel onSelect={invoice=>setLastInvoice(invoice)}/>
-        <DistributionOperationsPanel user={currentUser} users={teamUsers} vehicles={teamVehicles} customers={customers} products={products}/>
+        <PersonalStockPanel ownerId={currentUser.id} onStockChanged={()=>setSaleStockRevision(value=>value+1)} onLocationCreated={id=>{void openAppDatabase().then(async db=>{const result=await db.query("SELECT sl.id,sl.label,sl.location_type,sl.vehicle_id FROM stock_locations sl LEFT JOIN vehicles v ON v.id=sl.vehicle_id WHERE sl.is_active=1 AND (sl.location_type='depot' OR sl.id=(SELECT sl2.id FROM stock_locations sl2 JOIN vehicles v2 ON v2.id=sl2.vehicle_id WHERE sl2.location_type='vehicle' AND sl2.is_active=1 AND v2.is_active=1 AND v2.vehicle_type='van_sales' AND (v2.assigned_user_id IS NULL OR v2.assigned_user_id=?) ORDER BY CASE WHEN v2.assigned_user_id=? THEN 0 ELSE 1 END,v2.created_at LIMIT 1)) ORDER BY CASE sl.location_type WHEN 'depot' THEN 0 ELSE 1 END,sl.label",[currentUser.id,currentUser.id]);const vehicles=await db.query("SELECT v.id,v.code,v.label,v.vehicle_type,v.assigned_user_id,u.display_name AS assigned_name FROM vehicles v LEFT JOIN users u ON u.id=v.assigned_user_id WHERE v.is_active=1 ORDER BY v.code");setSaleStockLocations((result.values??[]) as unknown as typeof saleStockLocations);setTeamVehicles((vehicles.values??[]) as unknown as TeamVehicle[]);setSaleLocationId(id);setCollectionLocationId(current=>current||id);setSaleStockRevision(value=>value+1);});}}/>
+        <DistributionOperationsPanel user={currentUser} users={teamUsers} vehicles={teamVehicles.filter(vehicle=>vehicle.id===saleStockLocations.find(location=>location.location_type==='vehicle')?.vehicle_id)} customers={customers} products={products} onStockChanged={()=>setSaleStockRevision(value=>value+1)} refreshKey={saleStockRevision}/>
       </div>}
       {currentUser&&(currentUser.role==='depot_manager'||currentUser.role==='delivery_driver'||currentUser.role==='van_sales')&&<div className="content-grid">{currentUser.role==='depot_manager'&&<InvoiceArchivePanel onSelect={invoice=>setLastInvoice(invoice)}/>}<DistributionOperationsPanel user={currentUser} users={teamUsers} vehicles={teamVehicles} customers={customers} products={products}/></div>}
       <footer>تطبيقي · بيانات التطوير محلية على الجهاز · لا تستعملها للمحاسبة الفعلية بعد</footer>
