@@ -1,7 +1,12 @@
 import { describe, expect, it } from 'vitest';
-import { hashPin, isValidPin, verifyPin } from './auth';
+import { getPersonalOwner, hashPin, isValidPin, verifyPin } from './auth';
 
 describe('offline PIN authentication', () => {
+  it('selects only the local owner for the personal single-user session', () => {
+    const staff = [{ id: 'staff-1', role: 'van_sales' }, { id: 'driver-1', role: 'delivery_driver' }];
+    expect(getPersonalOwner(staff)).toBeNull();
+    expect(getPersonalOwner([...staff, { id: 'local-owner', role: 'owner' }])).toEqual({ id: 'local-owner', role: 'owner' });
+  });
   it('accepts only 4 to 8 numeric digits', () => {
     expect(isValidPin('1234')).toBe(true);
     expect(isValidPin('12345678')).toBe(true);
