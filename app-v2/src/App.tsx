@@ -96,6 +96,7 @@ export default function App() {
   const [editingProductId,setEditingProductId]=useState<string|null>(null);
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
+  const [photoLoading,setPhotoLoading]=useState(false);
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
   const [search, setSearch] = useState('');
@@ -109,6 +110,21 @@ export default function App() {
   useEffect(()=>{localStorage.setItem('tatbiqi.language',language);document.documentElement.lang=language;document.documentElement.dir=language==='ar'?'rtl':'ltr';},[language]);
   const tr=(key:Parameters<typeof translate>[1])=>translate(language,key);
   const openProductGallery=(images:string[],name:string)=>{if(images.length)setProductGallery({name,images,index:0});};
+  const addProductPhotos=async(files:File[],input:HTMLInputElement)=>{
+    if(!files.length)return;
+    if(form.imageLocalUris.length+files.length>5){setError('يمكن إضافة خمس صور كحد أقصى للمنتج.');input.value='';return;}
+    if(files.some(file=>!file.type.startsWith('image/'))){setError('اختار ملفات صور صالحة فقط.');input.value='';return;}
+    if(files.some(file=>file.size>3*1024*1024)){setError('كل صورة خاصها تكون أقل من 3 ميغابايت.');input.value='';return;}
+    setPhotoLoading(true);
+    try{
+      const loaded=await Promise.all(files.map(file=>new Promise<string>((resolve,reject)=>{
+        const reader=new FileReader();reader.onload=()=>resolve(String(reader.result??''));reader.onerror=()=>reject(new Error('تعذر قراءة إحدى الصور.'));reader.readAsDataURL(file);
+      })));
+      setForm(current=>({...current,imageLocalUris:[...current.imageLocalUris,...loaded]}));
+      setError('');
+    }catch(reason){setError(reason instanceof Error?reason.message:'تعذر قراءة الصور.');}
+    finally{input.value='';setPhotoLoading(false);}
+  };
 
   const workspaceNavigation=currentUser?getWorkspaceNavigation(currentUser.role,tr):[];
   const browserPreview=Capacitor.getPlatform()==='web'&&new URLSearchParams(window.location.search).get('preview')==='1';
@@ -942,7 +958,7 @@ export default function App() {
             <div className="two-cols"><label>الصنف<select value={form.category} onChange={e => setForm({...form,category:e.target.value})}><option>مواد غذائية</option><option>مشروبات</option><option>مواد التنظيف</option><option>العناية والتجميل</option><option>مواد منزلية</option><option>متنوعات</option></select></label><label>الصنف الفرعي<input value={form.subcategory} onChange={e => setForm({...form,subcategory:e.target.value})} placeholder="اختياري" /></label></div>
             <div className="two-cols"><label>وحدة البيع<select value={form.unit} onChange={e => setForm({...form,unit:e.target.value as 'piece'|'carton'})}><option value="piece">قطعة</option><option value="carton">كرتونة</option></select></label>{form.unit === 'carton' && <label>القطع في الكرتونة<input type="number" min="1" step="1" required value={form.pieces} onChange={e => setForm({...form,pieces:e.target.value})} /></label>}</div>
             <div className="two-cols"><label>ثمن الشراء (DH)<input type="number" min="0" step="0.01" required value={form.cost} onChange={e => setForm({...form,cost:e.target.value})} placeholder="0.00" /></label><label>ثمن البيع (DH)<input type="number" min="0" step="0.01" required value={form.price} onChange={e => setForm({...form,price:e.target.value})} placeholder="0.00" /></label></div>
-            <div className="two-cols"><label>حد التنبيه للمخزون<input type="number" min="0" step="0.01" value={form.threshold} onChange={e => setForm({...form,threshold:e.target.value})} /></label><label>الباركود<input value={form.barcode} onChange={e => setForm({...form,barcode:e.target.value})} placeholder="اختياري" /></label></div><label className="product-photo-picker">صور المنتج (حتى 5 صور من الكاميرا أو المعرض)<input type="file" accept="image/*" capture="environment" multiple onChange={async e=>{const files=Array.from(e.target.files??[]);if(!files.length)return;if(form.imageLocalUris.length+files.length>5){setError('يمكن إضافة خمس صور كحد أقصى للمنتج.');e.target.value='';return;}if(files.some(file=>!file.type.startsWith('image/'))){setError('اختار ملفات صور صالحة فقط.');e.target.value='';return;}if(files.some(file=>file.size>3*1024*1024)){setError('كل صورة خاصها تكون أقل من 3 ميغابايت.');e.target.value='';return;}try{const loaded=await Promise.all(files.map(file=>new Promise<string>((resolve,reject)=>{const reader=new FileReader();reader.onload=()=>resolve(String(reader.result??''));reader.onerror=()=>reject(new Error('تعذر قراءة إحدى الصور.'));reader.readAsDataURL(file);})));setForm(current=>({...current,imageLocalUris:[...current.imageLocalUris,...loaded].slice(0,5)}));setError('');}catch(reason){setError(reason instanceof Error?reason.message:'تعذر قراءة الصور.');}finally{e.target.value='';}}}/></label>{form.imageLocalUris.length>0&&<div className="product-photo-preview-grid">{form.imageLocalUris.map((uri,index)=><div className="product-photo-preview" key={index}><img src={uri} alt={'صورة المنتج '+(index+1)}/><button type="button" className="secondary-button" onClick={()=>setForm(current=>({...current,imageLocalUris:current.imageLocalUris.filter((_,i)=>i!==index)}))}>حذف</button></div>)}</div>}<button type="button" className="secondary-button barcode-scan-trigger" disabled={saving||barcodeScanning} onClick={()=>scanProductBarcode('product')}>مسح الباركود بالكاميرا</button>
+            <div className="two-cols"><label>حد التنبيه للمخزون<input type="number" min="0" step="0.01" value={form.threshold} onChange={e => setForm({...form,threshold:e.target.value})} /></label><label>الباركود<input value={form.barcode} onChange={e => setForm({...form,barcode:e.target.value})} placeholder="اختياري" /></label></div><label className="product-photo-picker">اختيار صور من المعرض (حتى 5 صور)<input type="file" accept="image/*" multiple disabled={photoLoading} onChange={e=>void addProductPhotos(Array.from(e.currentTarget.files??[]),e.currentTarget)}/></label><label className="product-photo-picker">التقاط صورة بالكاميرا<input type="file" accept="image/*" capture="environment" disabled={photoLoading||form.imageLocalUris.length>=5} onChange={e=>void addProductPhotos(Array.from(e.currentTarget.files??[]),e.currentTarget)}/></label>{photoLoading&&<p className="hint" role="status">جاري تجهيز الصور...</p>}{form.imageLocalUris.length>0&&<div className="product-photo-preview-grid">{form.imageLocalUris.map((uri,index)=><div className="product-photo-preview" key={index}><img src={uri} alt={'صورة المنتج '+(index+1)}/><button type="button" className="secondary-button" disabled={photoLoading} onClick={()=>setForm(current=>({...current,imageLocalUris:current.imageLocalUris.filter((_,i)=>i!==index)}))}>حذف</button></div>)}</div>}<button type="button" className="secondary-button barcode-scan-trigger" disabled={saving||barcodeScanning} onClick={()=>scanProductBarcode('product')}>مسح الباركود بالكاميرا</button>
             <button className="primary-button" disabled={saving}>{saving ? 'كيتم الحفظ...' : editingProductId?'حفظ التعديلات':'حفظ المنتج'}</button>
             {editingProductId&&<button type="button" className="secondary-button" disabled={saving} onClick={()=>{setEditingProductId(null);setForm(emptyForm);}}>إلغاء التعديل</button>}
           </form>
