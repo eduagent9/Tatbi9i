@@ -31,3 +31,4 @@ These are acceptance requirements, not claims that every item has passed on a ph
 22. Personal stock, transfers, and sale-source selectors expose the owner's depot plus one eligible `van_sales` vehicle only; legacy delivery vehicles and other users' assigned vehicles remain preserved but are not selectable in personal mode.
 23. Vehicle business dates use the device-local calendar date; sales, opening cash totals, and day-close reconciliation must use the same local date across midnight boundaries.
 25. Cash collected later against an old invoice and cash expenses paid from the car update the same open vehicle-day ledger atomically; car cash expenses cannot exceed the expected available cash, and day close reconciles the live ledger rather than re-summing inflows only.
+26. Expired batches are excluded from the selected-location availability label and cannot be allocated to a new sale; non-expiring and unexpired batches remain available under FEFO ordering.
