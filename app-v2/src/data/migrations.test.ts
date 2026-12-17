@@ -2,9 +2,9 @@ import { describe, expect, it } from 'vitest';
 import { APP_MIGRATIONS } from './sqlite-database';
 
 describe('append-only distribution migrations', () => {
-  it('registers migrations 010-014 in append-only order', () => {
+  it('registers migrations 010-015 in append-only order', () => {
     expect(APP_MIGRATIONS.map(migration => migration.version)).toEqual(
-      [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14],
+      [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15],
     );
     expect(APP_MIGRATIONS[9].name).toBe('distribution_operations');
     expect(APP_MIGRATIONS[10].name).toBe('variant_vehicle_counts');
@@ -17,6 +17,8 @@ describe('append-only distribution migrations', () => {
     expect(APP_MIGRATIONS[13].name).toBe('vehicle_cash_expenses');
     expect(APP_MIGRATIONS[13].sql).toContain('vehicle_id TEXT REFERENCES vehicles(id)');
     expect(APP_MIGRATIONS[13].sql).toContain("date(cs.opened_at,'localtime')");
+    expect(APP_MIGRATIONS[14].name).toBe('vehicle_cash_refunds');
+    expect(APP_MIGRATIONS[14].sql).toContain('refund_vehicle_id TEXT REFERENCES vehicles(id)');
   });
 
   it('contains the data structures required for route execution and settlement', () => {
