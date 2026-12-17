@@ -15,6 +15,7 @@ import userPinAuthSchema from './migrations/009_user_pin_auth.sql?raw';
 import distributionOperationsSchema from './migrations/010_distribution_operations.sql?raw';
 import variantVehicleCountsSchema from './migrations/011_variant_vehicle_counts.sql?raw';
 import deliveryProofInvoiceLinkSchema from './migrations/012_delivery_proof_invoice_link.sql?raw';
+import productImagesSchema from './migrations/013_product_images.sql?raw';
 
 export interface SqliteExecutor {
   execute(statement: string): Promise<unknown>;
@@ -70,6 +71,7 @@ export const APP_MIGRATIONS: Migration[] = [
   { version: 10, name: 'distribution_operations', sql: distributionOperationsSchema },
   { version: 11, name: 'variant_vehicle_counts', sql: variantVehicleCountsSchema },
   { version: 12, name: 'delivery_proof_invoice_link', sql: deliveryProofInvoiceLinkSchema },
+  { version: 13, name: 'product_images', sql: productImagesSchema },
 ];
 
 export async function applyMigrations(
